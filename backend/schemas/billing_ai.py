@@ -80,6 +80,8 @@ class CashFlowBucket(BaseModel):
     expectedCollection: float = Field(..., ge=0.0)
     riskAdjustedLow: float = Field(..., ge=0.0)
     riskAdjustedHigh: float = Field(..., ge=0.0)
+    projectedSalesInflow: float = Field(0.0, ge=0.0)
+    supplierPayablesDue: float = Field(0.0, ge=0.0)
     invoiceCount: int = Field(..., ge=0)
 
 
@@ -101,7 +103,9 @@ class CashFlowForecastResponse(BaseModel):
     status: str = "active"
     generatedAt: str
     totalOpenReceivables: float = Field(..., ge=0.0)
+    totalOpenPayables: float = Field(0.0, ge=0.0)
     totalExpected90d: float = Field(..., ge=0.0)
+    projectedBaselineInflow90d: float = Field(0.0, ge=0.0)
     weightedAvgDelayDays: float
     buckets: List[CashFlowBucket] = Field(default_factory=list)
     projections: List[OpenInvoiceProjection] = Field(default_factory=list)

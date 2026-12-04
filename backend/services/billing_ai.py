@@ -917,6 +917,48 @@ def forecast_cash_inflow(db: Session) -> CashFlowForecastResponse:
 
     projections.sort(key=lambda x: x.expectedCollectionDate)
 
+    # Compute Open Supplier Payables (Money Out) due by horizon
+    open_payables = (
+        db.query(models.Invoice)
+        .filter(
+            models.Invoice.bill_type == "supplier_payable",
+            models.Invoice.status.in_(["pending_approval", "draft", "sent", "unpaid", "partial", "overdue"]),
+        )
+        .all()
+    )
+    total_open_payables = 0.0
+    payable_items: List[Tuple[str, float]] = []
+    for sb in open_payables:
+        bal = round(max(0.0, float(sb.total_amount or 0.0) - float(sb.amount_paid or 0.0)), 2)
+        if bal > 0.01:
+            total_open_payables += bal
+            due_str = (sb.due_date or (now + timedelta(days=15))).strftime("%Y-%m-%d")
+            payable_items.append((due_str, bal))
+
+    # Compute trailing daily customer cash-inflow run-rate from recent settled sales/payments
+    cutoff_30d = now - timedelta(days=30)
+    recent_inflows = (
+        db.query(models.Payment)
+        .join(models.Invoice, models.Payment.invoice_id == models.Invoice.id)
+        .filter(
+            models.Payment.payment_date >= cutoff_30d,
+            or_(
+                models.Payment.transaction_direction == "inflow",
+                models.Invoice.bill_type == "customer_receivable",
+                models.Invoice.bill_type.is_(None),
+            ),
+        )
+        .all()
+    )
+    inflow_30d_sum = sum(float(p.amount or 0.0) for p in recent_inflows)
+    if inflow_30d_sum <= 0.01:
+        inflow_30d_sum = sum(
+            float(inv.amount_paid or 0.0)
+            for inv in all_invoices
+            if (inv.issue_date is None or inv.issue_date >= cutoff_30d)
+        )
+    daily_inflow_rate = inflow_30d_sum / 30.0 if inflow_30d_sum > 0 else 0.0
+
     buckets: List[CashFlowBucket] = []
     for horizon in (30, 60, 90):
         cutoff = now + timedelta(days=horizon)
@@ -927,6 +969,8 @@ def forecast_cash_inflow(db: Session) -> CashFlowForecastResponse:
         expected_col = sum(p.expectedCollectionAmount for p in in_horizon)
         low_col = sum(p.expectedCollectionAmount * max(0.65, p.collectionProbability - 0.10) for p in in_horizon)
         high_col = sum(p.balanceDue for p in in_horizon)
+        sup_due = sum(amt for due_s, amt in payable_items if due_s <= cutoff_str)
+        proj_sales = round(expected_col + (daily_inflow_rate * horizon * 0.85), 2)
 
         buckets.append(
             CashFlowBucket(
@@ -936,18 +980,23 @@ def forecast_cash_inflow(db: Session) -> CashFlowForecastResponse:
                 expectedCollection=round(expected_col, 2),
                 riskAdjustedLow=round(low_col, 2),
                 riskAdjustedHigh=round(high_col, 2),
+                projectedSalesInflow=proj_sales,
+                supplierPayablesDue=round(sup_due, 2),
                 invoiceCount=len(in_horizon),
             )
         )
 
     total_expected_90d = buckets[-1].expectedCollection if buckets else 0.0
+    projected_baseline_90d = buckets[-1].projectedSalesInflow if buckets else 0.0
     weighted_avg_delay = round(weighted_delay_sum / total_open, 1) if total_open > 0 else 0.0
 
     return CashFlowForecastResponse(
         status="active",
         generatedAt=now.isoformat(),
         totalOpenReceivables=round(total_open, 2),
+        totalOpenPayables=round(total_open_payables, 2),
         totalExpected90d=round(total_expected_90d, 2),
+        projectedBaselineInflow90d=round(projected_baseline_90d, 2),
         weightedAvgDelayDays=weighted_avg_delay,
         buckets=buckets,
         projections=projections,

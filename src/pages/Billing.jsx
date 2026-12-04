@@ -430,13 +430,23 @@ export default function Billing() {
   const pendingPayables = ledgerSummary?.pendingSupplierPayables ?? 0;
   const netCashFlow = ledgerSummary?.netCashFlow ?? (totalReceived - totalSpent);
 
+  const hasOpenAR = (cashflow?.totalOpenReceivables ?? 0) > 0.01;
   const cashflowChartData = (cashflow?.buckets || []).map((b) => ({
     horizon: b.label,
     contractedDue: b.contractedDue,
     expectedCollection: b.expectedCollection,
     riskLow: b.riskAdjustedLow,
+    projectedSalesInflow: b.projectedSalesInflow ?? 0,
+    supplierPayablesDue: b.supplierPayablesDue ?? 0,
     invoiceCount: b.invoiceCount,
   }));
+  const hasAnyChartValues = cashflowChartData.some(
+    (d) =>
+      d.contractedDue > 0 ||
+      d.expectedCollection > 0 ||
+      d.projectedSalesInflow > 0 ||
+      d.supplierPayablesDue > 0
+  );
 
   return (
     <div className="space-y-6">
@@ -587,61 +597,94 @@ export default function Billing() {
           title="30 / 60 / 90-Day Projected Cash-Flow Forecast"
           subtitle={
             cashflow
-              ? `Open AR ${formatCurrency(cashflow.totalOpenReceivables)} • 90-day expected collections ${formatCurrency(cashflow.totalExpected90d)} (adjusted by customer delay patterns)`
-              : "Loading AR cash-flow projections..."
+              ? hasOpenAR
+                ? `Open AR ${formatCurrency(cashflow.totalOpenReceivables)} • 90-day expected collections ${formatCurrency(cashflow.totalExpected90d)} • Open Supplier Payables ${formatCurrency(cashflow.totalOpenPayables ?? pendingPayables)}`
+                : `All open customer AR settled • Showing Projected Sales Run-Rate (${formatCurrency(cashflow.projectedBaselineInflow90d ?? 0)} / 90d) vs. Open Supplier Payables (${formatCurrency(cashflow.totalOpenPayables ?? pendingPayables)})`
+              : "Loading cash-flow projections..."
           }
           action={
             <Badge tone="signal">
-              <Sparkles size={11} className="mr-1 inline" /> AR Delay Adjusted
+              <Sparkles size={11} className="mr-1 inline" />{" "}
+              {hasOpenAR ? "AR Delay Adjusted" : "Run-Rate & Payables"}
             </Badge>
           }
         />
-        <div className="h-60 w-full">
+        <div className="h-64 w-full">
           {loading && cashflowChartData.length === 0 ? (
-            <div className="h-full w-full animate-pulse rounded bg-graphite-200/50 dark:bg-paper-100/5" />
-          ) : cashflowChartData.length === 0 ? (
-            <EmptyState title="No cash-flow data" subtitle="Open invoices will project 30/60/90-day collections here." />
+            <div className="h-full w-full animate-pulse rounded-[8px] bg-slate-200/60 dark:bg-slate-800" />
+          ) : cashflowChartData.length === 0 || !hasAnyChartValues ? (
+            <EmptyState
+              title="No cash-flow activity yet"
+              subtitle="Create customer orders or supplier bills to project 30/60/90-day inflows and outflows."
+            />
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={cashflowChartData} margin={{ left: 0, right: 15, top: 10 }}>
                 <CartesianGrid
                   strokeDasharray="3 3"
                   stroke="currentColor"
-                  className="text-graphite-800/10 dark:text-paper-100/10"
+                  className="text-slate-200 dark:text-slate-800"
                   vertical={false}
                 />
                 <XAxis
                   dataKey="horizon"
                   tick={{ fontSize: 12 }}
                   stroke="currentColor"
-                  className="text-graphite-400"
+                  className="text-[#4B5B76] dark:text-slate-400"
                   tickLine={false}
                   axisLine={false}
                 />
                 <YAxis
                   tick={{ fontSize: 11 }}
                   stroke="currentColor"
-                  className="text-graphite-400"
+                  className="text-[#4B5B76] dark:text-slate-400"
                   tickLine={false}
                   axisLine={false}
                 />
                 <Tooltip
                   formatter={(v, name) => [formatCurrency(v), name]}
                   contentStyle={{
-                    background: "#1C2027",
+                    background: "#0F2244",
                     border: "none",
-                    borderRadius: 6,
+                    borderRadius: 10,
                     fontSize: 12,
-                    color: "#F5F6F4",
+                    color: "#F8FAFC",
                   }}
                 />
-                <Bar dataKey="contractedDue" fill="#4C8DFF" radius={[4, 4, 0, 0]} maxBarSize={44} name="Contracted Due" />
-                <Bar dataKey="expectedCollection" fill="#33C481" radius={[4, 4, 0, 0]} maxBarSize={44} name="Expected Cash Inflow" />
-                <Bar dataKey="riskLow" fill="#F5C518" radius={[4, 4, 0, 0]} maxBarSize={44} name="Conservative (Risk-Adjusted)" />
+                {hasOpenAR ? (
+                  <>
+                    <Bar dataKey="contractedDue" fill="#1D6FF2" radius={[6, 6, 0, 0]} maxBarSize={42} name="Contracted Open AR" />
+                    <Bar dataKey="expectedCollection" fill="#22C55E" radius={[6, 6, 0, 0]} maxBarSize={42} name="Expected AR Cash Inflow" />
+                    <Bar dataKey="riskLow" fill="#8B5CF6" radius={[6, 6, 0, 0]} maxBarSize={42} name="Conservative (Risk-Adjusted)" />
+                    <Bar dataKey="supplierPayablesDue" fill="#EF4444" radius={[6, 6, 0, 0]} maxBarSize={42} name="Supplier Payables Due" />
+                  </>
+                ) : (
+                  <>
+                    <Bar dataKey="projectedSalesInflow" fill="#1D6FF2" radius={[6, 6, 0, 0]} maxBarSize={52} name="Projected Sales Inflow (Run-Rate)" />
+                    <Bar dataKey="supplierPayablesDue" fill="#EF4444" radius={[6, 6, 0, 0]} maxBarSize={52} name="Scheduled Supplier Payables" />
+                  </>
+                )}
               </BarChart>
             </ResponsiveContainer>
           )}
         </div>
+        {hasAnyChartValues && (
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-[#4B5B76] dark:text-slate-400">
+            {hasOpenAR ? (
+              <>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#1D6FF2]" /> Contracted Open AR</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#22C55E]" /> Expected AR Cash Inflow</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#8B5CF6]" /> Conservative AR</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#EF4444]" /> Supplier Payables Due</span>
+              </>
+            ) : (
+              <>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#1D6FF2]" /> Projected Sales Inflow (Run-Rate)</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#EF4444]" /> Scheduled Supplier Payables</span>
+              </>
+            )}
+          </div>
+        )}
       </Card>
 
       {/* AI Procurement Agent Payment Approvals Queue */}
@@ -657,10 +700,10 @@ export default function Billing() {
               <button
                 key={dt.key}
                 onClick={() => setDirectionTab(dt.key)}
-                className={`flex items-center gap-2 rounded-tag px-3.5 py-2 text-sm font-semibold transition-colors ${
+                className={`flex items-center gap-2 rounded-[8px] px-3.5 py-2 text-sm font-semibold transition-all ${
                   active
-                    ? "bg-graphite-900 text-paper-100 dark:bg-signal dark:text-graphite-950"
-                    : "border border-graphite-800/15 bg-paper-100 text-graphite-700 hover:bg-graphite-800/5 dark:border-paper-100/15 dark:bg-graphite-900 dark:text-paper-200 dark:hover:bg-paper-100/10"
+                    ? "bg-[#1D6FF2] text-white shadow-sm shadow-blue-500/20"
+                    : "border border-slate-200 bg-white text-[#4B5B76] hover:border-blue-200 hover:text-[#0B1F4B] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
               >
                 {dt.key === "customer_receivable" && <ArrowDownLeft size={14} className={active ? "" : "text-stock-in"} />}
@@ -697,11 +740,10 @@ export default function Billing() {
             <button
               key={t.key}
               onClick={() => setActiveTab(t.key)}
-              className={`flex items-center gap-1.5 rounded-tag px-2.5 py-1 text-xs font-medium transition-colors ${
-                active
-                  ? "bg-graphite-800 text-paper-100 dark:bg-paper-100 dark:text-graphite-950 font-semibold"
-                  : "bg-graphite-800/5 text-graphite-600 dark:bg-paper-100/5 dark:text-paper-300 hover:bg-graphite-800/10"
-              }`}
+              className={`flex items-center gap-1.5 rounded-tag px-2.5 py-1 text-xs font-medium transition-colors ${active
+                ? "bg-graphite-800 text-paper-100 dark:bg-paper-100 dark:text-graphite-950 font-semibold"
+                : "bg-graphite-800/5 text-graphite-600 dark:bg-paper-100/5 dark:text-paper-300 hover:bg-graphite-800/10"
+                }`}
             >
               <span>{t.label}</span>
               <span className="rounded-full bg-graphite-800/15 px-1.5 font-mono text-[10px] dark:bg-paper-100/15">
@@ -988,11 +1030,10 @@ export default function Billing() {
               if (f) processOcrFile(f);
             }}
             onClick={() => fileInputRef.current?.click()}
-            className={`cursor-pointer rounded-card border-2 border-dashed p-6 text-center transition-colors ${
-              dragActive
-                ? "border-signal bg-signal/10"
-                : "border-graphite-800/20 hover:border-signal/60 dark:border-paper-100/20"
-            }`}
+            className={`cursor-pointer rounded-card border-2 border-dashed p-6 text-center transition-colors ${dragActive
+              ? "border-signal bg-signal/10"
+              : "border-graphite-800/20 hover:border-signal/60 dark:border-paper-100/20"
+              }`}
           >
             <input
               ref={fileInputRef}
@@ -1034,8 +1075,8 @@ export default function Billing() {
                         ocrResult.reconciliationStatus === "matched"
                           ? "in"
                           : ocrResult.reconciliationStatus === "discrepancy_found"
-                          ? "out"
-                          : "low"
+                            ? "out"
+                            : "low"
                       }
                     >
                       {ocrResult.reconciliationStatus.replace("_", " ")}
@@ -1145,11 +1186,10 @@ export default function Billing() {
                   setCreateMode(m.key);
                   setTaxRate(m.key === "order" || m.key === "standalone_customer" ? 18 : 0);
                 }}
-                className={`rounded-tag border p-2 text-xs font-semibold ${
-                  createMode === m.key
-                    ? "border-signal bg-signal/15 text-graphite-900 dark:text-paper-100"
-                    : "border-graphite-800/15 text-graphite-500 dark:border-paper-100/15"
-                }`}
+                className={`rounded-tag border p-2 text-xs font-semibold ${createMode === m.key
+                  ? "border-signal bg-signal/15 text-graphite-900 dark:text-paper-100"
+                  : "border-graphite-800/15 text-graphite-500 dark:border-paper-100/15"
+                  }`}
               >
                 {m.label}
               </button>
