@@ -1,32 +1,31 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Menu, X, ArrowRight, LayoutDashboard } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Menu, X, Sun, Moon, LayoutDashboard } from "lucide-react";
 import StockTrackLogo from "./StockTrackLogo";
+import Button from "../common/Button";
 import { useAuth } from "../../context/AuthContext";
+import { useTheme } from "../../context/ThemeContext";
 
 export default function Navbar({ onGetStarted, onLogin }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeLink, setActiveLink] = useState("Home");
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { theme, toggleTheme } = useTheme();
 
   const navLinks = [
     { name: "Home", href: "#hero" },
     { name: "Features", href: "#features" },
-    { name: "Pricing", href: "#pricing" },
-    { name: "About", href: "#why-choose-us" },
+    { name: "Workflows", href: "#why-choose-us" },
     { name: "Contact", href: "#contact" },
   ];
 
   const handleNavClick = (link) => {
     setActiveLink(link.name);
     setMobileMenuOpen(false);
-
     if (link.href.startsWith("#")) {
       const el = document.querySelector(link.href);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth" });
-      }
+      if (el) el.scrollIntoView({ behavior: "smooth" });
     }
   };
 
@@ -51,15 +50,16 @@ export default function Navbar({ onGetStarted, onLogin }) {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full bg-white border-b border-slate-100 shadow-[0_2px_15px_-4px_rgba(29,111,242,0.04)]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[88px] flex items-center justify-between">
-        {/* Left: Logo */}
-        <div className="flex items-center">
-          <StockTrackLogo onClick={() => handleNavClick(navLinks[0])} />
-        </div>
+    <header className="sticky top-0 z-30 w-full border-b border-blue-100/80 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-[#0F172A]/95">
+      <div className="mx-auto flex h-[64px] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        {/* Left: Logo matching internal pages */}
+        <StockTrackLogo
+          variant={theme === "dark" ? "light" : "dark"}
+          onClick={() => handleNavClick(navLinks[0])}
+        />
 
-        {/* Center: Navigation Links (Desktop) */}
-        <nav className="hidden md:flex items-center gap-8 lg:gap-10">
+        {/* Center: Navigation Links */}
+        <nav className="hidden md:flex items-center gap-7">
           {navLinks.map((link) => {
             const isActive = activeLink === link.name;
             return (
@@ -70,91 +70,94 @@ export default function Navbar({ onGetStarted, onLogin }) {
                   e.preventDefault();
                   handleNavClick(link);
                 }}
-                className={`relative text-[16px] font-medium transition-colors duration-200 py-1 ${
+                className={`relative rounded-[8px] px-2.5 py-1.5 text-sm font-semibold transition-colors ${
                   isActive
-                    ? "text-[#1D6FF2] font-semibold"
-                    : "text-[#4B5B76] hover:text-[#1D6FF2]"
+                    ? "text-[#1D6FF2] bg-[#E8F2FF]/70 dark:bg-blue-500/15 dark:text-blue-400"
+                    : "text-[#4B5B76] hover:text-[#0B1F4B] dark:text-slate-300 dark:hover:text-white"
                 }`}
               >
                 {link.name}
-                {isActive && (
-                  <span className="absolute bottom-[-4px] left-0 right-0 h-[2.5px] bg-[#1D6FF2] rounded-full transition-all" />
-                )}
               </a>
             );
           })}
         </nav>
 
-        {/* Right: Auth Action Buttons (Desktop) */}
-        <div className="hidden md:flex items-center gap-3.5">
+        {/* Right: Theme Toggle + Actions matching Topbar */}
+        <div className="hidden md:flex items-center gap-2.5">
           <button
             type="button"
-            onClick={handleLoginClick}
-            className="h-[44px] px-6 rounded-[8px] border border-[#1D6FF2] bg-white text-[#1D6FF2] font-semibold text-[15px] hover:bg-blue-50/70 hover:shadow-sm active:scale-[0.98] transition-all duration-200"
+            onClick={toggleTheme}
+            aria-label="Toggle dark mode"
+            className="rounded-[8px] p-2 text-[#4B5B76] hover:bg-blue-50 hover:text-[#1D6FF2] dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
           >
-            Login
+            {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button
-            type="button"
-            onClick={handleGetStartedClick}
-            className="h-[44px] px-6 rounded-[8px] bg-[#1D6FF2] text-white font-semibold text-[15px] hover:bg-[#1559C7] hover:shadow-md hover:shadow-blue-500/25 active:scale-[0.98] transition-all duration-200"
-          >
-            Get Started
-          </button>
+
+          {user ? (
+            <Button variant="primary" icon={LayoutDashboard} onClick={() => navigate("/dashboard")}>
+              Open Workspace
+            </Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={handleLoginClick}>
+                Login
+              </Button>
+              <Button variant="primary" onClick={handleGetStartedClick}>
+                Get Started
+              </Button>
+            </>
+          )}
         </div>
 
-        {/* Mobile menu hamburger button */}
-        <div className="flex md:hidden items-center">
+        {/* Mobile actions */}
+        <div className="flex md:hidden items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2.5 rounded-lg text-[#0B1F4B] hover:bg-slate-100 transition-colors focus:outline-none"
+            onClick={toggleTheme}
+            aria-label="Toggle dark mode"
+            className="rounded-[8px] p-2 text-[#4B5B76] hover:bg-blue-50 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="rounded-[8px] p-2 text-[#0B1F4B] hover:bg-blue-50 dark:text-slate-200 dark:hover:bg-slate-800"
             aria-label="Toggle Navigation Menu"
           >
-            {mobileMenuOpen ? <X size={26} /> : <Menu size={26} />}
+            {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Drawer Dropdown */}
+      {/* Mobile Dropdown */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-white border-b border-slate-100 px-6 py-5 shadow-xl animate-in slide-in-from-top-2 duration-200">
-          <nav className="flex flex-col gap-4">
-            {navLinks.map((link) => (
-              <a
-                key={link.name}
-                href={link.href}
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleNavClick(link);
-                }}
-                className={`text-[17px] font-medium py-2 border-b border-slate-50 ${
-                  activeLink === link.name
-                    ? "text-[#1D6FF2] font-bold"
-                    : "text-[#4B5B76] hover:text-[#1D6FF2]"
-                }`}
-              >
-                {link.name}
-              </a>
-            ))}
-            <div className="pt-3 flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={handleLoginClick}
-                className="w-full h-[46px] rounded-[8px] border border-[#1D6FF2] bg-white text-[#1D6FF2] font-semibold text-[15px]"
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={handleGetStartedClick}
-                className="w-full h-[46px] rounded-[8px] bg-[#1D6FF2] text-white font-semibold text-[15px] flex items-center justify-center gap-2 shadow-md shadow-blue-500/20"
-              >
-                Get Started
-                <ArrowRight size={18} />
-              </button>
-            </div>
-          </nav>
+        <div className="border-t border-blue-100/80 bg-white px-4 py-4 space-y-2 md:hidden dark:border-slate-800 dark:bg-[#0F172A]">
+          {navLinks.map((link) => (
+            <a
+              key={link.name}
+              href={link.href}
+              onClick={(e) => {
+                e.preventDefault();
+                handleNavClick(link);
+              }}
+              className={`block rounded-[8px] px-3 py-2 text-sm font-semibold ${
+                activeLink === link.name
+                  ? "bg-[#E8F2FF] text-[#1D6FF2] dark:bg-blue-500/15 dark:text-blue-400"
+                  : "text-[#4B5B76] dark:text-slate-300"
+              }`}
+            >
+              {link.name}
+            </a>
+          ))}
+          <div className="pt-2 grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={handleLoginClick}>
+              Login
+            </Button>
+            <Button variant="primary" onClick={handleGetStartedClick}>
+              Get Started
+            </Button>
+          </div>
         </div>
       )}
     </header>

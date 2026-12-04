@@ -1,102 +1,84 @@
 import React from "react";
-import {
-  Box,
-  Cog,
-  BarChart3,
-  Users,
-  ShieldCheck,
-} from "lucide-react";
+import { Boxes, Sparkles, Receipt, Bot, Users } from "lucide-react";
 
 export default function FeaturesStrip() {
   const features = [
     {
       id: "tracking",
-      title: "Real-Time Tracking",
+      title: "Real-Time Stock",
       description:
-        "Know what's in stock, what's low, and what's running out — instantly.",
-      icon: Box,
-      iconColor: "#1D6FF2",
-      bgColor: "#E8F2FF",
-      hoverBorder: "hover:border-blue-200",
+        "Live inventory levels, expiry alerts, barcode scanning, and instant order allocation.",
+      icon: Boxes,
+      pillClass: "bg-[#E8F2FF] text-[#1D6FF2] dark:bg-blue-500/15 dark:text-blue-400",
     },
     {
-      id: "alerts",
-      title: "Automated Alerts",
+      id: "forecasting",
+      title: "ML Forecasting & ROP",
       description:
-        "Get notified about low stock, expiring items, and more.",
-      icon: Cog,
-      iconColor: "#22C55E",
-      bgColor: "#EBF9F1",
-      hoverBorder: "hover:border-emerald-200",
+        "14-day demand confidence bands (p10–p90), dynamic reorder points, and dead-stock alerts.",
+      icon: Sparkles,
+      pillClass: "bg-[#F3E8FF] text-[#8B5CF6] dark:bg-purple-500/15 dark:text-purple-400",
     },
     {
-      id: "reporting",
-      title: "Easy Reporting",
+      id: "billing",
+      title: "Unified Billing Ledger",
       description:
-        "Make smarter decisions with clear and detailed reports.",
-      icon: BarChart3,
-      iconColor: "#8B5CF6",
-      bgColor: "#F3E8FF",
-      hoverBorder: "hover:border-purple-200",
+        "Track Customer Receivables (Money In), Supplier Payables (Money Out), and itemized receipts.",
+      icon: Receipt,
+      pillClass: "bg-[#EBF9F1] text-[#22C55E] dark:bg-emerald-500/15 dark:text-emerald-400",
     },
     {
-      id: "access",
-      title: "Multi-User Access",
+      id: "agent",
+      title: "AI Reorder Agent",
       description:
-        "Collaborate with your team and manage roles.",
+        "Automatically detects low stock, drafts Supplier Bills, and routes payments for Admin approval.",
+      icon: Bot,
+      pillClass: "bg-[#FFF7ED] text-[#F59E0B] dark:bg-amber-500/15 dark:text-amber-400",
+    },
+    {
+      id: "roles",
+      title: "Multi-Role Portals",
+      description:
+        "Dedicated interfaces and permissions for Admins, Warehouse Managers, Staff, and Customers.",
       icon: Users,
-      iconColor: "#F97316",
-      bgColor: "#FFF1E6",
-      hoverBorder: "hover:border-orange-200",
-    },
-    {
-      id: "security",
-      title: "Secure & Reliable",
-      description:
-        "Your data is safe with industry-standard security.",
-      icon: ShieldCheck,
-      iconColor: "#0D9488",
-      bgColor: "#E6FAF8",
-      hoverBorder: "hover:border-teal-200",
+      pillClass: "bg-[#E6FAF8] text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-400",
     },
   ];
 
   return (
-    <section id="features" className="relative bg-white pt-6 pb-20 md:pb-28">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* 5 Columns centered grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 lg:gap-6 items-start text-center">
+    <section
+      id="features"
+      className="border-b border-blue-100/80 bg-white py-14 md:py-20 dark:border-slate-800 dark:bg-[#0F172A]"
+    >
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="mb-10 text-center max-w-2xl mx-auto">
+          <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#1D6FF2]">
+            Platform Modules
+          </p>
+          <h2 className="font-sans text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B1F4B] dark:text-slate-100">
+            Every workflow unified in one system
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {features.map((item) => {
             const Icon = item.icon;
             return (
               <div
                 key={item.id}
-                className="group flex flex-col items-center p-4 rounded-2xl transition-all duration-300 hover:-translate-y-1"
+                className="panel flex flex-col justify-between p-5 hover:-translate-y-0.5 hover:shadow-card transition-all duration-200"
               >
-                {/* Circular tinted icon (~70px) */}
-                <div
-                  className="w-[72px] h-[72px] rounded-full flex items-center justify-center transition-all duration-300 group-hover:scale-105 group-hover:shadow-lg mb-5"
-                  style={{
-                    backgroundColor: item.bgColor,
-                    boxShadow: `0 8px 20px -4px ${item.iconColor}22`,
-                  }}
-                >
-                  <Icon
-                    size={34}
-                    style={{ color: item.iconColor }}
-                    className="stroke-[2.2] transition-transform duration-300 group-hover:rotate-6"
-                  />
+                <div>
+                  <div className={`mb-4 inline-flex rounded-[10px] p-2.5 ${item.pillClass}`}>
+                    <Icon size={20} />
+                  </div>
+                  <h3 className="font-sans text-base font-bold tracking-tight text-[#0B1F4B] dark:text-slate-100">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#4B5B76] dark:text-slate-400">
+                    {item.description}
+                  </p>
                 </div>
-
-                {/* Title */}
-                <h3 className="text-[#0B1F4B] text-[18px] lg:text-[19px] font-bold tracking-tight mb-2.5 transition-colors group-hover:text-[#1D6FF2]">
-                  {item.title}
-                </h3>
-
-                {/* 2-3 line description */}
-                <p className="text-[#4B5B76] text-[14px] leading-relaxed font-normal max-w-[220px]">
-                  {item.description}
-                </p>
               </div>
             );
           })}

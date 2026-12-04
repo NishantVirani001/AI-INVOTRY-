@@ -20,26 +20,26 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAFF] font-sans text-[#4B5B76] antialiased selection:bg-[#1D6FF2] selection:text-white">
-      {/* 1. Sticky Navbar */}
+    <div className="min-h-screen bg-[#F7FAFF] font-sans text-[#0B1F4B] antialiased selection:bg-[#1D6FF2] selection:text-white dark:bg-[#0B1120] dark:text-slate-100 transition-colors duration-200">
+      {/* 1. Unified Sticky Topbar Navigation */}
       <Navbar onGetStarted={handleGetStarted} onLogin={handleLogin} />
 
-      {/* 2. Hero Section with 2 columns & Dashboard Mockup */}
+      {/* 2. Hero & Clean Interactive Workspace Preview */}
       <Hero
         onGetStarted={handleGetStarted}
         onWatchDemo={() => setDemoOpen(true)}
       />
 
-      {/* 3. Features Strip (5 columns centered) */}
+      {/* 3. Platform Capabilities Grid (.panel Cards) */}
       <FeaturesStrip />
 
-      {/* 4. Why Choose Us Section with divider */}
+      {/* 4. Role & Operations Workflows */}
       <WhyChooseUs onGetStarted={handleGetStarted} />
 
-      {/* 5. Footer */}
+      {/* 5. Navy Footer */}
       <Footer onGetStarted={handleGetStarted} />
 
-      {/* Interactive Demo Walkthrough Modal */}
+      {/* Interactive Product Walkthrough Modal */}
       <DemoModal
         isOpen={demoOpen}
         onClose={() => setDemoOpen(false)}

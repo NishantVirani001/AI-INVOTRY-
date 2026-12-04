@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import StockTrackLogo from "./StockTrackLogo";
+import Button from "../common/Button";
 import { Github, Twitter, Linkedin, Mail, ArrowRight, CheckCircle2 } from "lucide-react";
 
 export default function Footer({ onGetStarted }) {
@@ -15,130 +16,87 @@ export default function Footer({ onGetStarted }) {
   };
 
   return (
-    <footer id="contact" className="bg-[#0B1F4B] text-white pt-16 pb-12 border-t border-slate-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 pb-12 border-b border-white/10">
-          {/* Col 1 & 2: Brand */}
+    <footer id="contact" className="border-t border-slate-800 bg-[#0F2244] pt-14 pb-10 text-white">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-10 border-b border-white/10 pb-10 md:grid-cols-2 lg:grid-cols-5">
+          {/* Brand Column matching Sidebar.jsx */}
           <div className="lg:col-span-2">
             <StockTrackLogo variant="light" size="default" />
-            <p className="mt-4 text-blue-100/70 text-sm max-w-sm leading-relaxed">
-              StockPilot is the all-in-one inventory intelligence platform designed
-              to empower modern commerce, warehouses, and fulfillment teams with
-              real-time visibility.
+            <p className="mt-4 max-w-sm text-sm leading-relaxed text-slate-300/80">
+              StockTrack unifies warehouse inventory, multi-role operations, billing ledger
+              telemetry, and autonomous AI procurement in one system.
             </p>
-            <div className="mt-6 flex items-center gap-3">
+            <div className="mt-5 flex items-center gap-2.5">
               <a
                 href="#hero"
-                className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-blue-200 hover:text-white hover:bg-white/10 transition-colors"
+                className="flex h-9 w-9 items-center justify-center rounded-[8px] border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
                 aria-label="Back to top"
               >
-                <Github size={18} />
+                <Github size={16} />
               </a>
               <a
                 href="#features"
-                className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-blue-200 hover:text-white hover:bg-white/10 transition-colors"
+                className="flex h-9 w-9 items-center justify-center rounded-[8px] border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
                 aria-label="Features"
               >
-                <Twitter size={18} />
+                <Twitter size={16} />
               </a>
               <a
                 href="#why-choose-us"
-                className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-blue-200 hover:text-white hover:bg-white/10 transition-colors"
-                aria-label="Solutions"
+                className="flex h-9 w-9 items-center justify-center rounded-[8px] border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+                aria-label="Workflows"
               >
-                <Linkedin size={18} />
+                <Linkedin size={16} />
               </a>
               <a
                 href="mailto:support@stockpilot.io"
-                className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-blue-200 hover:text-white hover:bg-white/10 transition-colors"
+                className="flex h-9 w-9 items-center justify-center rounded-[8px] border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
                 aria-label="Contact Email"
               >
-                <Mail size={18} />
+                <Mail size={16} />
               </a>
             </div>
           </div>
 
-          {/* Col 3: Product Links */}
+          {/* Product */}
           <div>
-            <h4 className="text-sm font-bold tracking-wider uppercase text-blue-300 mb-4">
-              Product
+            <h4 className="mb-4 text-xs font-bold uppercase tracking-wider text-blue-300">
+              Modules
             </h4>
-            <ul className="space-y-2.5 text-sm text-blue-100/70">
-              <li>
-                <a href="#features" className="hover:text-white transition-colors">
-                  Real-Time Tracking
-                </a>
-              </li>
-              <li>
-                <a href="#features" className="hover:text-white transition-colors">
-                  Automated Alerts
-                </a>
-              </li>
-              <li>
-                <a href="#features" className="hover:text-white transition-colors">
-                  Custom Reporting
-                </a>
-              </li>
-              <li>
-                <Link to="/signup" className="hover:text-white transition-colors">
-                  Create Free Account
-                </Link>
-              </li>
-              <li>
-                <Link to="/login" className="hover:text-white transition-colors">
-                  Sign In to Portal
-                </Link>
-              </li>
+            <ul className="space-y-2.5 text-sm text-slate-300/80">
+              <li><a href="#features" className="hover:text-white transition-colors">Inventory Telemetry</a></li>
+              <li><a href="#features" className="hover:text-white transition-colors">ML Demand &amp; ROP</a></li>
+              <li><a href="#features" className="hover:text-white transition-colors">Billing &amp; Cash Ledger</a></li>
+              <li><Link to="/signup" className="hover:text-white transition-colors">Create Account</Link></li>
+              <li><Link to="/login" className="hover:text-white transition-colors">Sign In</Link></li>
             </ul>
           </div>
 
-          {/* Col 4: Solutions */}
+          {/* Workflows */}
           <div>
-            <h4 className="text-sm font-bold tracking-wider uppercase text-blue-300 mb-4">
-              Solutions
+            <h4 className="mb-4 text-xs font-bold uppercase tracking-wider text-blue-300">
+              Portals
             </h4>
-            <ul className="space-y-2.5 text-sm text-blue-100/70">
-              <li>
-                <a href="#why-choose-us" className="hover:text-white transition-colors">
-                  Retail & Omnichannel
-                </a>
-              </li>
-              <li>
-                <a href="#why-choose-us" className="hover:text-white transition-colors">
-                  Warehouse Fulfillment
-                </a>
-              </li>
-              <li>
-                <a href="#why-choose-us" className="hover:text-white transition-colors">
-                  Enterprise B2B Wholesale
-                </a>
-              </li>
-              <li>
-                <a href="#features" className="hover:text-white transition-colors">
-                  Data Security
-                </a>
-              </li>
-              <li>
-                <a href="#hero" className="hover:text-white transition-colors">
-                  Live Dashboard Overview
-                </a>
-              </li>
+            <ul className="space-y-2.5 text-sm text-slate-300/80">
+              <li><a href="#why-choose-us" className="hover:text-white transition-colors">Admin &amp; Finance</a></li>
+              <li><a href="#why-choose-us" className="hover:text-white transition-colors">Warehouse Manager</a></li>
+              <li><a href="#why-choose-us" className="hover:text-white transition-colors">Customer Store Portal</a></li>
+              <li><a href="#hero" className="hover:text-white transition-colors">Live Preview</a></li>
             </ul>
           </div>
 
-          {/* Col 5: Newsletter / Updates */}
+          {/* Newsletter */}
           <div>
-            <h4 className="text-sm font-bold tracking-wider uppercase text-blue-300 mb-4">
-              Stay Informed
+            <h4 className="mb-4 text-xs font-bold uppercase tracking-wider text-blue-300">
+              Updates
             </h4>
-            <p className="text-xs text-blue-100/60 leading-relaxed mb-3">
-              Subscribe for product announcements, inventory optimization playbooks,
-              and industry insights.
+            <p className="mb-3 text-xs leading-relaxed text-slate-300/75">
+              Release notes and operational playbooks delivered to your inbox.
             </p>
             {subscribed ? (
-              <div className="flex items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-3 py-2.5 text-xs text-emerald-200">
+              <div className="flex items-center gap-2 rounded-[8px] border border-emerald-400/30 bg-emerald-500/15 px-3 py-2.5 text-xs text-emerald-200">
                 <CheckCircle2 size={15} className="shrink-0 text-emerald-400" />
-                <span>Subscribed to StockPilot updates.</span>
+                <span>Subscribed to StockTrack updates.</span>
               </div>
             ) : (
               <form onSubmit={handleSubscribe} className="space-y-2">
@@ -148,38 +106,28 @@ export default function Footer({ onGetStarted }) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-white/10 border border-white/15 text-white placeholder:text-blue-200/50 text-xs focus:outline-none focus:ring-2 focus:ring-[#1D6FF2]"
+                  className="w-full rounded-[8px] border border-white/15 bg-white/10 px-3.5 py-2 text-xs text-white placeholder:text-slate-300/60 focus:border-[#1D6FF2] focus:outline-none"
                 />
-                <button
-                  type="submit"
-                  className="w-full h-9 rounded-lg bg-[#1D6FF2] hover:bg-[#1559C7] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                >
+                <Button type="submit" size="sm" variant="primary" className="w-full">
                   <span>Subscribe</span>
                   <ArrowRight size={14} />
-                </button>
+                </Button>
               </form>
             )}
           </div>
         </div>
 
-        {/* Bottom copyright */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-blue-200/60 gap-4">
-          <p>© {new Date().getFullYear()} StockPilot Systems, Inc. All rights reserved.</p>
+        <div className="flex flex-col items-center justify-between gap-4 pt-6 text-xs text-slate-300/70 sm:flex-row">
+          <p>© {new Date().getFullYear()} StockTrack Systems. All rights reserved.</p>
           <div className="flex items-center gap-6">
-            <a href="#features" className="hover:text-white transition-colors">
-              Security
-            </a>
-            <a href="#why-choose-us" className="hover:text-white transition-colors">
-              Solutions
-            </a>
+            <a href="#features" className="hover:text-white transition-colors">Security</a>
+            <a href="#why-choose-us" className="hover:text-white transition-colors">Workflows</a>
             {onGetStarted ? (
               <button type="button" onClick={onGetStarted} className="hover:text-white transition-colors">
                 Get Started
               </button>
             ) : (
-              <Link to="/signup" className="hover:text-white transition-colors">
-                Get Started
-              </Link>
+              <Link to="/signup" className="hover:text-white transition-colors">Get Started</Link>
             )}
           </div>
         </div>
