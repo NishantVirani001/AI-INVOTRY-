@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Warehouse } from "lucide-react";
+import { Warehouse, MailCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Input } from "../components/common/Input";
 import Button from "../components/common/Button";
@@ -16,7 +16,7 @@ export default function Login() {
   const [role, setRole] = useState("Admin");
 
   if (user) {
-    return <Navigate to={location.state?.from || "/"} replace />;
+    return <Navigate to={location.state?.from || "/dashboard"} replace />;
   }
 
   // Auto-detect registered user's role as they type their email
@@ -35,8 +35,11 @@ export default function Login() {
     e.preventDefault();
     const res = await login(email, password, role);
     if (res.success) {
-      toast({ type: "success", message: `Welcome back, ${res.user.name.split(" ")[0]} (${res.user.role}).` });
-      navigate(location.state?.from || "/", { replace: true });
+      toast({
+        type: "success",
+        message: `Welcome back, ${res.user.name.split(" ")[0]} (${res.user.role}). A login security alert email has been dispatched to ${res.user.email}.`,
+      });
+      navigate(location.state?.from || "/dashboard", { replace: true });
     }
   };
 
@@ -101,6 +104,10 @@ export default function Login() {
               {error}
             </p>
           )}
+          <div className="flex items-start gap-2 rounded-tag border border-graphite-800/10 bg-paper-200/70 px-3 py-2 text-[11px] text-graphite-700 dark:border-paper-100/10 dark:bg-graphite-800/60 dark:text-paper-300">
+            <MailCheck size={14} className="mt-0.5 shrink-0 text-signal" />
+            <span>For account security, a login alert email is dispatched to your inbox upon sign-in.</span>
+          </div>
           <Button type="submit" className="w-full" loading={loading}>
             {loading ? "Signing in..." : `Sign in as ${role}`}
           </Button>

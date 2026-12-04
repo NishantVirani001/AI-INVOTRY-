@@ -8,6 +8,8 @@ export const orderService = {
   reject: (orderId, reason = "Rejected by supplier") =>
     apiClient.put(`/api/sales/${orderId}/reject`, { reason }),
   complete: (orderId) => apiClient.put(`/api/sales/${orderId}/complete`),
+  confirmReceived: (orderId) =>
+    apiClient.post(`/api/orders/${encodeURIComponent(orderId)}/confirm-received`, {}),
 };
 
 export default orderService;

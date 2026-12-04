@@ -10,7 +10,7 @@ export default function NotFound() {
       <p className="max-w-sm text-sm text-graphite-500 dark:text-paper-300/60">
         This aisle doesn't exist in the warehouse. Let's get you back to the dashboard.
       </p>
-      <Link to="/">
+      <Link to="/dashboard">
         <Button>Back to Dashboard</Button>
       </Link>
     </div>

@@ -33,6 +33,25 @@ def invalidate_products_cache():
         invalidate_reports_cache()
     except Exception:
         pass
+    try:
+        from backend.routers.categories import invalidate_categories_cache as _inv_cats
+        import backend.routers.categories as _cats_mod
+        _cats_mod._categories_cache = None
+        _cats_mod._categories_cache_time = 0
+    except Exception:
+        pass
+    try:
+        import backend.routers.suppliers as _sups_mod
+        _sups_mod._suppliers_cache = None
+        _sups_mod._suppliers_cache_time = 0
+    except Exception:
+        pass
+
+def _validate_product_numbers(data: "ProductCreateUpdate"):
+    if data.price < 0 or data.cost < 0:
+        raise HTTPException(status_code=400, detail="Price and cost cannot be negative.")
+    if data.quantity < 0 or data.reorderLevel < 0:
+        raise HTTPException(status_code=400, detail="Quantity and reorder level cannot be negative.")
 
 class ProductCreateUpdate(BaseModel):
     name: str
@@ -129,6 +148,7 @@ def get_product(product_id: str, db: Session = Depends(get_db)):
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_product(data: ProductCreateUpdate, db: Session = Depends(get_db)):
+    _validate_product_numbers(data)
     # Check duplicate SKU
     existing = db.query(models.Product).filter(models.Product.sku == data.sku.strip()).first()
     if existing:
@@ -174,6 +194,7 @@ def create_product(data: ProductCreateUpdate, db: Session = Depends(get_db)):
 
 @router.put("/{product_id}")
 def update_product(product_id: str, data: ProductCreateUpdate, db: Session = Depends(get_db)):
+    _validate_product_numbers(data)
     p = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -216,6 +237,18 @@ def delete_product(product_id: str, db: Session = Depends(get_db)):
     if not p:
         raise HTTPException(status_code=404, detail="Product not found")
 
+    has_orders = db.query(models.OrderItem).filter(models.OrderItem.product_id == product_id).first()
+    has_pos = db.query(models.PurchaseOrderItem).filter(models.PurchaseOrderItem.product_id == product_id).first()
+    if has_orders or has_pos:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete product because it is referenced by existing sales or purchase orders.",
+        )
+
+    db.query(models.InventoryTransaction).filter(models.InventoryTransaction.product_id == product_id).delete()
+    db.query(models.StockQuant).filter(models.StockQuant.product_id == product_id).delete()
+    db.query(models.ProductionBatch).filter(models.ProductionBatch.product_id == product_id).delete()
+
     db.delete(p)
     db.commit()
     invalidate_products_cache()
@@ -250,6 +283,11 @@ def adjust_product_stock(product_id: str, data: AdjustStockRequest, db: Session 
     db.add(tx)
     db.commit()
     db.refresh(p)
+    try:
+        from backend.routers.notifications import clear_product_dismissed
+        clear_product_dismissed(p.id)
+    except Exception:
+        pass
     invalidate_products_cache()
     return format_product(p)
 
@@ -286,6 +324,12 @@ def shelf_audit(data: ShelfAuditRequest, db: Session = Depends(get_db)):
         db.commit()
         db.refresh(p)
         reconciled = True
+        try:
+            from backend.routers.notifications import clear_product_dismissed
+            clear_product_dismissed(p.id)
+        except Exception:
+            pass
+        invalidate_products_cache()
 
     return {
         "status": "success",

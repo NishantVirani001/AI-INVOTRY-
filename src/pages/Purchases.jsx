@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Plus, CheckCircle } from "lucide-react";
+import { Plus, CheckCircle, CreditCard, Receipt } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
 import Card from "../components/common/Card";
 import Toolbar from "../components/common/Toolbar";
@@ -12,9 +12,10 @@ import { Input, Select } from "../components/common/Input";
 import { Loader, EmptyState } from "../components/common/Loader";
 import { useToast } from "../components/common/Toast";
 import purchaseService from "../services/purchaseService";
+import billingService from "../services/billingService";
 import supplierService from "../services/supplierService";
 import productService from "../services/productService";
-import { mockPurchases, mockSuppliers, mockProducts } from "../data/mockData";
+import BillReceiptModal from "../components/billing/BillReceiptModal";
 import { formatCurrency, formatDate } from "../utils/formatters";
 
 const emptyForm = { supplier: "", product: "", quantity: 1 };
@@ -25,10 +26,13 @@ export default function Purchases() {
   const { toast } = useToast();
 
   const [purchases, setPurchases] = useState([]);
+  const [billByPo, setBillByPo] = useState({});
   const [suppliers, setSuppliers] = useState([]);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [payingPoId, setPayingPoId] = useState(null);
+  const [receiptTarget, setReceiptTarget] = useState(null);
 
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -38,38 +42,47 @@ export default function Purchases() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [posRes, supsRes, prodsRes] = await Promise.allSettled([
+      const [posRes, supsRes, prodsRes, billsRes] = await Promise.allSettled([
         purchaseService.getAll(),
         supplierService.getAll(),
         productService.getAll(),
+        billingService.getInvoices({ bill_type: "supplier_payable" }),
       ]);
 
       const posList =
-        posRes.status === "fulfilled" && Array.isArray(posRes.value) && posRes.value.length > 0
+        posRes.status === "fulfilled" && Array.isArray(posRes.value)
           ? posRes.value.map((p, idx) => ({
               ...p,
               id: p.id || `po_${idx + 1}`,
               po: p.po || p.id || `PO-${100 + idx + 1}`,
-              supplier: p.supplier || "Parameport Global",
+              supplier: p.supplier || "Direct Vendor",
               items: p.items ?? p.quantity ?? 1,
               total: p.total ?? p.totalCost ?? 0,
               status: p.status || "Pending",
               date: p.date || new Date().toISOString().slice(0, 10),
             }))
-          : [
-              { id: "po_101", po: "PO-101", supplier: "Parameport Global", product: "Power Drill X", sku: "PWR-1", items: 50, total: 9000, status: "Received", date: "2026-03-01" },
-              { id: "po_102", po: "PO-102", supplier: "Parameport Global", product: "Steel Hex Bolts", sku: "FST-2", items: 500, total: 7500, status: "Pending", date: "2026-03-08" },
-            ];
+          : [];
       const supsList =
-        supsRes.status === "fulfilled" && Array.isArray(supsRes.value) && supsRes.value.length > 0
+        supsRes.status === "fulfilled" && Array.isArray(supsRes.value)
           ? supsRes.value
-          : [{ id: "s_1", name: "Parameport Global" }];
+          : [];
       const prodsList =
-        prodsRes.status === "fulfilled" && Array.isArray(prodsRes.value) && prodsRes.value.length > 0
+        prodsRes.status === "fulfilled" && Array.isArray(prodsRes.value)
           ? prodsRes.value
-          : [{ id: "p_1", sku: "PWR-1", name: "Power Drill X" }];
+          : [];
+
+      const billsMap = {};
+      if (billsRes.status === "fulfilled" && Array.isArray(billsRes.value)) {
+        for (const b of billsRes.value) {
+          if (b.status !== "cancelled") {
+            if (b.purchaseId) billsMap[b.purchaseId] = b;
+            if (b.purchasePo) billsMap[b.purchasePo] = b;
+          }
+        }
+      }
 
       setPurchases(posList);
+      setBillByPo(billsMap);
       setSuppliers(supsList);
       setProducts(prodsList);
 
@@ -84,17 +97,14 @@ export default function Purchases() {
       } else if (supsList.length > 0 && prodsList.length > 0) {
         setForm((prev) => ({
           ...prev,
-          supplier: supsList[0]?.name || "",
-          product: prodsList[0]?.sku || "",
+          supplier: prev.supplier || supsList[0]?.name || "",
+          product: prev.product || prodsList[0]?.sku || "",
         }));
       }
     } catch {
-      setPurchases([
-        { id: "po_101", po: "PO-101", supplier: "Parameport Global", product: "Power Drill X", sku: "PWR-1", items: 50, total: 9000, status: "Received", date: "2026-03-01" },
-        { id: "po_102", po: "PO-102", supplier: "Parameport Global", product: "Steel Hex Bolts", sku: "FST-2", items: 500, total: 7500, status: "Pending", date: "2026-03-08" },
-      ]);
-      setSuppliers([{ id: "s_1", name: "Parameport Global" }]);
-      setProducts([{ id: "p_1", sku: "PWR-1", name: "Power Drill X" }]);
+      setPurchases([]);
+      setSuppliers([]);
+      setProducts([]);
     } finally {
       setLoading(false);
     }
@@ -102,6 +112,9 @@ export default function Purchases() {
 
   useEffect(() => {
     loadData();
+    const handleUpdate = () => loadData();
+    window.addEventListener("stockpilot-data-updated", handleUpdate);
+    return () => window.removeEventListener("stockpilot-data-updated", handleUpdate);
   }, []);
 
   const filtered = useMemo(() => {
@@ -136,11 +149,12 @@ export default function Purchases() {
       setPurchases((prev) => [created, ...prev]);
       toast({
         type: "success",
-        message: `Purchase order ${created.po} issued to ${created.supplier}.`,
+        message: `Purchase order ${created.po} issued to ${created.supplier} with supplier bill generated.`,
       });
 
       setModalOpen(false);
       setForm({ ...emptyForm, supplier: suppliers[0]?.name || "", product: products[0]?.sku || "" });
+      loadData();
     } catch (err) {
       setError(err.message || "Failed to create purchase order.");
       toast({ type: "error", message: err.message || "Failed to create PO." });
@@ -164,12 +178,31 @@ export default function Purchases() {
     }
   };
 
+  const payAndGenerateReceipt = async (po) => {
+    setPayingPoId(po.id);
+    try {
+      const receipt = await billingService.payPurchaseAndBill(po.id, {
+        payment_method: "bank_transfer",
+      });
+      toast({
+        type: "success",
+        message: `Payment completed for ${po.po} — Receipt ${receipt.receiptNumber} generated!`,
+      });
+      await loadData();
+      setReceiptTarget({ invoiceId: receipt.invoiceId, initialReceipt: receipt });
+    } catch (err) {
+      toast({ type: "error", message: err.message || "Failed to generate purchase bill receipt." });
+    } finally {
+      setPayingPoId(null);
+    }
+  };
+
   return (
     <div>
       <PageHeader
         eyebrow="Transactions"
         title="Purchases"
-        subtitle="Receiving a purchase automatically increases product stock and writes to the ledger"
+        subtitle="Receiving a purchase automatically increases product stock and lets you settle & print itemized vendor receipts"
         action={<Button icon={Plus} onClick={() => setModalOpen(true)}>New Purchase</Button>}
       />
 
@@ -190,33 +223,81 @@ export default function Purchases() {
               { key: "items", label: "Items" },
               { key: "total", label: "Total" },
               { key: "status", label: "Status" },
+              { key: "payment", label: "Bill & Payment" },
               { key: "date", label: "Date" },
               { key: "actions", label: "" },
             ]}
           >
-            {filtered.map((p) => (
-              <Tr key={p.id || p.po}>
-                <Td className="font-mono text-xs">{p.po}</Td>
-                <Td className="font-medium text-graphite-900 dark:text-paper-100">{p.supplier}</Td>
-                <Td>{p.items}</Td>
-                <Td className="font-mono">{formatCurrency(p.total)}</Td>
-                <Td><Badge tone={p.status === "Received" ? "in" : "low"}>{p.status}</Badge></Td>
-                <Td className="text-graphite-500 dark:text-paper-300/60">{formatDate(p.date)}</Td>
-                <Td>
-                  {p.status === "Pending" && (
-                    <button
-                      onClick={() => receivePO(p)}
-                      className="flex items-center gap-1 rounded bg-signal/15 px-2 py-1 text-xs font-semibold text-signal-dim transition-colors hover:bg-signal/25 dark:text-signal"
-                    >
-                      <CheckCircle size={13} /> Receive
-                    </button>
-                  )}
-                </Td>
-              </Tr>
-            ))}
+            {filtered.map((p) => {
+              const linkedBill = billByPo[p.id] || billByPo[p.po];
+              const isBillPaid = linkedBill && linkedBill.status === "paid";
+              return (
+                <Tr key={p.id || p.po}>
+                  <Td className="font-mono text-xs">{p.po}</Td>
+                  <Td className="font-medium text-graphite-900 dark:text-paper-100">{p.supplier}</Td>
+                  <Td>{p.items}</Td>
+                  <Td className="font-mono">{formatCurrency(p.total)}</Td>
+                  <Td><Badge tone={p.status === "Received" ? "in" : "low"}>{p.status}</Badge></Td>
+                  <Td>
+                    {isBillPaid ? (
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone="in">PAID</Badge>
+                        {linkedBill.receiptNumber && (
+                          <span className="font-mono text-[10px] text-graphite-500">
+                            {linkedBill.receiptNumber}
+                          </span>
+                        )}
+                      </div>
+                    ) : linkedBill ? (
+                      <Badge tone={linkedBill.status === "overdue" ? "out" : "low"}>
+                        {linkedBill.status.toUpperCase()} ({formatCurrency(linkedBill.balanceDue)} due)
+                      </Badge>
+                    ) : (
+                      <Badge tone="neutral">Unbilled</Badge>
+                    )}
+                  </Td>
+                  <Td className="text-graphite-500 dark:text-paper-300/60">{formatDate(p.date)}</Td>
+                  <Td>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {p.status === "Pending" && (
+                        <button
+                          onClick={() => receivePO(p)}
+                          className="flex items-center gap-1 rounded bg-signal/15 px-2 py-1 text-xs font-semibold text-signal-dim transition-colors hover:bg-signal/25 dark:text-signal"
+                        >
+                          <CheckCircle size={13} /> Receive
+                        </button>
+                      )}
+                      {isBillPaid ? (
+                        <button
+                          onClick={() => setReceiptTarget({ invoiceId: linkedBill.id })}
+                          className="flex items-center gap-1 rounded border border-graphite-800/15 bg-graphite-800/5 px-2.5 py-1 text-xs font-semibold text-graphite-800 transition-colors hover:bg-graphite-800/10 dark:border-paper-100/15 dark:bg-paper-100/10 dark:text-paper-100"
+                        >
+                          <Receipt size={13} /> View Receipt
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => payAndGenerateReceipt(p)}
+                          disabled={payingPoId === p.id}
+                          className="flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          <CreditCard size={13} /> {payingPoId === p.id ? "Paying..." : "Pay & Generate Bill"}
+                        </button>
+                      )}
+                    </div>
+                  </Td>
+                </Tr>
+              );
+            })}
           </Table>
         )}
       </Card>
+
+      <BillReceiptModal
+        open={!!receiptTarget}
+        invoiceId={receiptTarget?.invoiceId}
+        initialReceipt={receiptTarget?.initialReceipt || null}
+        onClose={() => setReceiptTarget(null)}
+      />
 
       <Modal
         open={modalOpen}

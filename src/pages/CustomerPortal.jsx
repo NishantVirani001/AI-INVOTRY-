@@ -21,6 +21,8 @@ import {
   ShieldCheck,
   Truck,
   Check,
+  CreditCard,
+  Receipt,
 } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
 import Card, { CardHeader } from "../components/common/Card";
@@ -36,6 +38,8 @@ import { useAuth } from "../context/AuthContext";
 import productService from "../services/productService";
 import categoryService from "../services/categoryService";
 import orderService from "../services/orderService";
+import billingService from "../services/billingService";
+import BillReceiptModal from "../components/billing/BillReceiptModal";
 import { formatCurrency, formatDate } from "../utils/formatters";
 
 export default function CustomerPortal({ defaultTab = "catalog" }) {
@@ -46,7 +50,14 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [myOrders, setMyOrders] = useState([]);
+  const [myInvoices, setMyInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Payment & Receipt Modals
+  const [payModalInv, setPayModalInv] = useState(null);
+  const [payMethod, setPayMethod] = useState("upi");
+  const [paying, setPaying] = useState(false);
+  const [receiptTarget, setReceiptTarget] = useState(null);
 
   // Sync tab with route props
   useEffect(() => {
@@ -66,9 +77,11 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [quantity, setQuantity] = useState(1);
+  const [paymentOption, setPaymentOption] = useState("pay_now");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [orderError, setOrderError] = useState("");
+  const [confirmingOrderId, setConfirmingOrderId] = useState(null);
 
   // Detail modal
   const [detailOrder, setDetailOrder] = useState(null);
@@ -76,10 +89,12 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [prodsRes, catsRes, ordersRes] = await Promise.allSettled([
+      const customerParam = user?.name || user?.email || "";
+      const [prodsRes, catsRes, ordersRes, billsRes] = await Promise.allSettled([
         productService.getAll(),
         categoryService.getAll(),
         orderService.getAll(),
+        billingService.getMyInvoices({ customer: customerParam }),
       ]);
 
       if (prodsRes.status === "fulfilled" && Array.isArray(prodsRes.value)) {
@@ -94,9 +109,12 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
         const myEmail = (user?.email || "").trim().toLowerCase();
         const filtered = ordersRes.value.filter((o) => {
           const cust = (o.customer || "").trim().toLowerCase();
-          return cust === myName || cust === myEmail || cust.includes(myName);
+          return cust === myName || cust === myEmail || (myName && cust.includes(myName));
         });
         setMyOrders(filtered);
+      }
+      if (billsRes.status === "fulfilled" && Array.isArray(billsRes.value)) {
+        setMyInvoices(billsRes.value);
       }
     } catch {
       // Fallback
@@ -107,6 +125,9 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
 
   useEffect(() => {
     loadData();
+    const handleUpdate = () => loadData();
+    window.addEventListener("stockpilot-data-updated", handleUpdate);
+    return () => window.removeEventListener("stockpilot-data-updated", handleUpdate);
   }, [user]);
 
   // Handle open order modal
@@ -114,6 +135,7 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
     const targetProd = prod || products[0] || null;
     setSelectedProduct(targetProd);
     setQuantity(1);
+    setPaymentOption("pay_now");
     setNotes("");
     setOrderError("");
     setOrderModalOpen(true);
@@ -144,12 +166,16 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
         product: selectedProduct.sku || selectedProduct.id,
         quantity: qty,
         status: "Pending", // Awaiting manager acceptance
+        payment_option: paymentOption,
       });
 
       toast({
         type: "success",
         title: "Order Placed Successfully!",
-        message: `Order ${res.invoice} has been submitted to warehouse management. You can track live status in the Orders tab.`,
+        message:
+          paymentOption === "pay_on_delivery"
+            ? `Order ${res.invoice} submitted (Pay After Receiving Product). Confirm delivery once it arrives to complete payment.`
+            : `Order ${res.invoice} has been submitted to warehouse management. You can track live status in the Orders tab.`,
       });
 
       setOrderModalOpen(false);
@@ -177,10 +203,124 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
   // Customer statistics
   const pendingCount = myOrders.filter((o) => o.status === "Pending").length;
   const acceptedCount = myOrders.filter((o) => o.status === "Accepted").length;
-  const completedCount = myOrders.filter((o) => o.status === "Completed").length;
+  const completedCount = myOrders.filter((o) => o.status === "Completed" || o.status === "delivered").length;
   const totalSpent = myOrders
-    .filter((o) => o.status === "Accepted" || o.status === "Completed")
+    .filter((o) => o.status === "Accepted" || o.status === "Completed" || o.status === "delivered")
     .reduce((sum, o) => sum + (o.total || 0), 0);
+
+  const invoiceByOrder = useMemo(() => {
+    const map = {};
+    for (const inv of myInvoices) {
+      if (inv.status === "cancelled") continue;
+      if (inv.orderId) map[inv.orderId] = inv;
+      if (inv.orderInvoice) map[inv.orderInvoice] = inv;
+    }
+    return map;
+  }, [myInvoices]);
+
+  const unpaidInvoices = useMemo(
+    () =>
+      myInvoices.filter(
+        (inv) =>
+          inv.status !== "paid" &&
+          inv.status !== "cancelled" &&
+          inv.status !== "awaiting_delivery" &&
+          (inv.balanceDue || 0) > 0
+      ),
+    [myInvoices]
+  );
+
+  const openCustomerPayModal = (invOrOrder) => {
+    setPayModalInv(invOrOrder);
+    setPayMethod(invOrOrder?.paymentOption === "pay_on_delivery" ? "cash_on_delivery" : "upi");
+    if (invOrOrder?.id && (!invOrOrder.items || invOrOrder.items.length === 0)) {
+      billingService
+        .getReceipt(invOrOrder.id)
+        .then((receipt) => {
+          if (!receipt) return;
+          setPayModalInv((prev) =>
+            prev && prev.id === invOrOrder.id
+              ? {
+                  ...prev,
+                  items: receipt.items || prev.items,
+                  subtotal: receipt.subtotal ?? prev.subtotal,
+                  taxAmount: receipt.taxAmount ?? prev.taxAmount,
+                  totalAmount: receipt.totalAmount ?? prev.totalAmount,
+                  balanceDue: receipt.balanceDue ?? prev.balanceDue,
+                  invoiceNumber: receipt.invoiceNumber || prev.invoiceNumber,
+                }
+              : prev
+          );
+        })
+        .catch(() => {});
+    }
+  };
+
+  const handleConfirmProductReceived = async (orderIdOrInvoice, openPayAfter = false) => {
+    setConfirmingOrderId(orderIdOrInvoice);
+    try {
+      const res = await orderService.confirmReceived(orderIdOrInvoice);
+      toast({
+        type: "success",
+        title: "Product Delivery Confirmed!",
+        message: res.message || "Your invoice is now ready for payment.",
+      });
+      await loadData();
+      if (detailOrder && (detailOrder.id === orderIdOrInvoice || detailOrder.invoice === orderIdOrInvoice)) {
+        setDetailOrder((prev) => ({
+          ...prev,
+          status: res.orderStatus || "delivered",
+          deliveryStatus: "delivered",
+          paymentStatus: res.invoiceStatus || "unpaid",
+        }));
+      }
+      if (openPayAfter && (res.invoiceStatus !== "paid")) {
+        openCustomerPayModal({
+          id: res.invoiceId,
+          orderId: res.id || orderIdOrInvoice,
+          orderInvoice: res.invoice,
+          invoiceNumber: res.invoiceNumber,
+          balanceDue: res.balanceDue,
+          totalAmount: res.balanceDue,
+          paymentOption: res.paymentOption || "pay_on_delivery",
+        });
+      }
+    } catch (err) {
+      toast({ type: "error", message: err.message || "Could not confirm product delivery." });
+    } finally {
+      setConfirmingOrderId(null);
+    }
+  };
+
+  const handleConfirmCustomerPayment = async (e) => {
+    e.preventDefault();
+    if (!payModalInv) return;
+    setPaying(true);
+    try {
+      const amount = payModalInv.balanceDue ?? payModalInv.totalAmount;
+      const payload = {
+        amount,
+        payment_method: payMethod,
+        notes: `Customer payment via StockPilot Portal (${user?.name || "Customer"})`,
+      };
+      const res = payModalInv.id
+        ? await billingService.payInvoice(payModalInv.id, payload)
+        : await billingService.payOrder(payModalInv.orderId || payModalInv.orderInvoice, payload);
+      toast({
+        type: "success",
+        title: "Payment Completed!",
+        message: res.message || `Invoice ${payModalInv.invoiceNumber || ""} is now PAID.`,
+      });
+      const paidId = res.invoice?.id || payModalInv.id;
+      setPayModalInv(null);
+      await loadData();
+      if (paidId) setReceiptTarget({ invoiceId: paidId });
+    } catch (err) {
+      toast({ type: "error", message: err.message || "Payment failed. Please try again." });
+    } finally {
+      setPaying(false);
+    }
+  };
 
   // Loyalty status
   const loyaltyTier = totalSpent >= 10000 ? "Gold Tier Member" : totalSpent >= 3000 ? "Silver Member" : "Standard Customer";
@@ -263,7 +403,7 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
     return true;
   });
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, isPaid = false) => {
     switch (status) {
       case "Pending":
         return (
@@ -274,13 +414,23 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
       case "Accepted":
         return (
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 size={12} /> Approved & In Warehouse
+            <CheckCircle2 size={12} /> Approved &amp; In Warehouse
+          </span>
+        );
+      case "delivered":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-2.5 py-0.5 text-xs font-semibold text-teal-600 dark:text-teal-400">
+            <PackageCheck size={12} /> Product Delivered
           </span>
         );
       case "Completed":
-        return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/15 px-2.5 py-0.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
-            <PackageCheck size={12} /> Fulfilled & Delivered
+        return isPaid ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 size={12} /> Fulfilled &amp; Paid
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+            <Clock size={12} /> Fulfilled &bull; Payment Due
           </span>
         );
       case "Rejected":
@@ -393,6 +543,23 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
           {pendingCount > 0 && (
             <span className="rounded-full bg-amber-500 px-1.5 py-0.2 font-mono text-[10px] font-bold text-white">
               {pendingCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActiveTab("billing")}
+          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+            activeTab === "billing"
+              ? "border-signal text-graphite-900 dark:text-paper-100"
+              : "border-transparent text-graphite-500 hover:text-graphite-800 dark:text-paper-300/70 dark:hover:text-paper-100"
+          }`}
+        >
+          <Receipt size={16} />
+          <span>My Bills &amp; Pay ({myInvoices.length})</span>
+          {unpaidInvoices.length > 0 && (
+            <span className="rounded-full bg-rose-500 px-1.5 py-0.2 font-mono text-[10px] font-bold text-white">
+              {unpaidInvoices.length} due
             </span>
           )}
         </button>
@@ -539,47 +706,287 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
           ) : (
             <Table
               columns={[
-                { key: "invoice", label: "Invoice #" },
+                { key: "invoice", label: "Order #" },
                 { key: "date", label: "Date Placed" },
                 { key: "items", label: "Ordered Items" },
                 { key: "total", label: "Order Total" },
                 { key: "status", label: "Warehouse Status" },
+                { key: "payment", label: "Bill & Payment" },
                 { key: "actions", label: "" },
               ]}
             >
-              {myOrders.map((o) => (
-                <Tr key={o.id || o.invoice}>
-                  <Td className="font-mono text-xs font-bold text-signal-dim dark:text-signal">
-                    {o.invoice}
-                  </Td>
-                  <Td className="font-mono text-xs text-graphite-500 dark:text-paper-300/70">
-                    {formatDate(o.date)}
-                  </Td>
-                  <Td>
-                    <span className="font-medium text-graphite-900 dark:text-paper-100">
-                      {o.items} unit{o.items !== 1 ? "s" : ""}
-                    </span>
-                    {o.itemsDetail && o.itemsDetail[0] && (
-                      <span className="block text-[11px] text-graphite-500 dark:text-paper-300/70 truncate max-w-xs">
-                        {o.itemsDetail[0].name}
+              {myOrders.map((o) => {
+                const orderFallbackInv = o.invoiceId
+                  ? {
+                      id: o.invoiceId,
+                      invoiceNumber: o.invoiceNumber,
+                      status: o.invoiceStatus || o.paymentStatus || "unpaid",
+                      balanceDue: o.balanceDue ?? o.total,
+                      totalAmount: o.total,
+                      amountPaid: o.amountPaid ?? 0,
+                      orderId: o.id,
+                      orderInvoice: o.invoice,
+                      paymentOption: o.paymentOption || "pay_now",
+                      items: (o.itemsDetail || []).map((it) => ({
+                        productName: it.name,
+                        sku: it.sku,
+                        quantity: it.quantity,
+                        unitPrice: it.price,
+                        lineTotal: Number(it.quantity || 0) * Number(it.price || 0),
+                      })),
+                    }
+                  : null;
+                const linkedInv = invoiceByOrder[o.id] || invoiceByOrder[o.invoice] || orderFallbackInv;
+                const isInvPaid = linkedInv ? linkedInv.status === "paid" : o.paymentStatus === "paid";
+                const isPayOnDelivery = (o.paymentOption || linkedInv?.paymentOption || "pay_now") === "pay_on_delivery";
+                const isDelivered =
+                  o.deliveryStatus === "delivered" || o.status === "delivered" || o.status === "Completed";
+                const needsDeliveryConfirm =
+                  isPayOnDelivery && !isDelivered && o.status !== "Pending" && o.status !== "Rejected";
+                const isPayableOrder =
+                  !isInvPaid &&
+                  !needsDeliveryConfirm &&
+                  o.status !== "Pending" &&
+                  o.status !== "Rejected" &&
+                  linkedInv?.status !== "cancelled";
+                const payableAmount = linkedInv?.balanceDue ?? o.balanceDue ?? o.total ?? 0;
+                const payModalTarget = linkedInv || {
+                  id: o.invoiceId || null,
+                  orderId: o.id,
+                  orderInvoice: o.invoice,
+                  invoiceNumber: o.invoiceNumber || `Bill for ${o.invoice}`,
+                  balanceDue: payableAmount,
+                  totalAmount: o.total,
+                  paymentOption: o.paymentOption || "pay_now",
+                  items: (o.itemsDetail || []).map((it) => ({
+                    productName: it.name,
+                    sku: it.sku,
+                    quantity: it.quantity,
+                    unitPrice: it.price,
+                    lineTotal: Number(it.quantity || 0) * Number(it.price || 0),
+                  })),
+                };
+                return (
+                  <Tr key={o.id || o.invoice}>
+                    <Td className="font-mono text-xs font-bold text-signal-dim dark:text-signal">
+                      {o.invoice}
+                    </Td>
+                    <Td className="font-mono text-xs text-graphite-500 dark:text-paper-300/70">
+                      {formatDate(o.date)}
+                    </Td>
+                    <Td>
+                      <span className="font-medium text-graphite-900 dark:text-paper-100">
+                        {o.items} unit{o.items !== 1 ? "s" : ""}
                       </span>
-                    )}
-                  </Td>
-                  <Td className="font-mono font-bold text-graphite-900 dark:text-paper-100">
-                    {formatCurrency(o.total)}
-                  </Td>
-                  <Td>{getStatusBadge(o.status)}</Td>
-                  <Td className="text-right">
-                    <button
-                      onClick={() => setDetailOrder(o)}
-                      className="rounded p-1 text-graphite-500 hover:bg-graphite-800/10 dark:text-paper-300 dark:hover:bg-paper-100/10"
-                      title="View order details"
-                    >
-                      <Eye size={15} />
-                    </button>
-                  </Td>
-                </Tr>
-              ))}
+                      {o.itemsDetail && o.itemsDetail[0] && (
+                        <span className="block text-[11px] text-graphite-500 dark:text-paper-300/70 truncate max-w-xs">
+                          {o.itemsDetail[0].name}
+                        </span>
+                      )}
+                    </Td>
+                    <Td className="font-mono font-bold text-graphite-900 dark:text-paper-100">
+                      {formatCurrency(o.total)}
+                      <span className="block text-[10px] font-normal text-graphite-400">
+                        {isPayOnDelivery ? "Pay on Delivery" : "Pay Now"}
+                      </span>
+                    </Td>
+                    <Td>{getStatusBadge(o.status, isInvPaid)}</Td>
+                    <Td>
+                      {needsDeliveryConfirm ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone="neutral">Awaiting Delivery</Badge>
+                          <Button
+                            size="sm"
+                            variant="signal"
+                            icon={PackageCheck}
+                            loading={confirmingOrderId === o.id}
+                            onClick={() => handleConfirmProductReceived(o.id, true)}
+                          >
+                            Confirm Received &amp; Pay
+                          </Button>
+                        </div>
+                      ) : isInvPaid ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            onClick={() => {
+                              if (linkedInv?.id) setReceiptTarget({ invoiceId: linkedInv.id });
+                              else setDetailOrder(o);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400 transition-colors"
+                          >
+                            <Receipt size={12} /> PAID &bull; View Receipt
+                          </button>
+                        </div>
+                      ) : isPayableOrder ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {linkedInv?.invoiceNumber && (
+                            <span className="font-mono text-[10px] text-graphite-500 dark:text-paper-300/70">
+                              {linkedInv.invoiceNumber}
+                            </span>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="signal"
+                            icon={CreditCard}
+                            onClick={() => openCustomerPayModal(payModalTarget)}
+                          >
+                            Pay Now ({formatCurrency(payableAmount)})
+                          </Button>
+                        </div>
+                      ) : (
+                        <Badge tone="neutral">
+                          {o.status === "Rejected"
+                            ? "Cancelled"
+                            : isPayOnDelivery
+                            ? "Pay After Delivery"
+                            : "Awaiting Confirmation"}
+                        </Badge>
+                      )}
+                    </Td>
+                    <Td className="text-right">
+                      <button
+                        onClick={() => {
+                          if (isInvPaid && linkedInv?.id) {
+                            setReceiptTarget({ invoiceId: linkedInv.id });
+                          } else {
+                            setDetailOrder(o);
+                          }
+                        }}
+                        className="rounded p-1 text-graphite-500 hover:bg-graphite-800/10 dark:text-paper-300 dark:hover:bg-paper-100/10"
+                        title={isInvPaid && linkedInv?.id ? "View itemized receipt" : "View order details"}
+                      >
+                        <Eye size={15} />
+                      </button>
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </Table>
+          )}
+        </Card>
+      )}
+
+      {/* TAB 2b: MY BILLS & PAYMENTS */}
+      {activeTab === "billing" && (
+        <Card>
+          <CardHeader
+            title="My Bills & Receipts"
+            subtitle="Invoices generated automatically when warehouse management confirms your orders"
+            action={
+              unpaidInvoices.length > 0 ? (
+                <Badge tone="out">{unpaidInvoices.length} unpaid invoice(s)</Badge>
+              ) : (
+                <Badge tone="in">All settled</Badge>
+              )
+            }
+          />
+          {loading ? (
+            <div className="flex h-56 items-center justify-center">
+              <Loader label="Loading your invoices..." />
+            </div>
+          ) : myInvoices.length === 0 ? (
+            <EmptyState
+              title="No invoices yet"
+              subtitle="Once warehouse management accepts or completes your order, your itemized bill will appear here for instant payment."
+            />
+          ) : (
+            <Table
+              columns={[
+                { key: "bill", label: "Bill #" },
+                { key: "order", label: "Order Ref" },
+                { key: "dates", label: "Issued / Due" },
+                { key: "total", label: "Total / Balance" },
+                { key: "status", label: "Status" },
+                { key: "actions", label: "Actions" },
+              ]}
+            >
+              {myInvoices.map((inv) => {
+                const isPaid = inv.status === "paid" || (inv.balanceDue || 0) <= 0.01;
+                const isAwaitingDelivery = inv.status === "awaiting_delivery";
+                const isPayOnDelivery = inv.paymentOption === "pay_on_delivery";
+                return (
+                  <Tr key={inv.id}>
+                    <Td>
+                      <button
+                        onClick={() => setReceiptTarget({ invoiceId: inv.id })}
+                        className="font-mono text-xs font-bold text-signal-dim hover:underline dark:text-signal flex items-center gap-1"
+                      >
+                        {inv.invoiceNumber}
+                        <Receipt size={12} />
+                      </button>
+                      {inv.receiptNumber && (
+                        <span className="block font-mono text-[10px] text-graphite-400">
+                          {inv.receiptNumber}
+                        </span>
+                      )}
+                    </Td>
+                    <Td className="font-mono text-xs">
+                      {inv.orderInvoice || "—"}
+                      {isAwaitingDelivery && (
+                        <span className="block font-sans text-[10px] text-graphite-500">
+                          Payable upon receiving product
+                        </span>
+                      )}
+                    </Td>
+                    <Td className="font-mono text-xs text-graphite-500 dark:text-paper-300/70">
+                      <div>Issued: {formatDate(inv.issueDate)}</div>
+                      <div>Due: {formatDate(inv.dueDate)}</div>
+                    </Td>
+                    <Td>
+                      <div className="font-mono font-bold text-graphite-900 dark:text-paper-100">
+                        {formatCurrency(inv.totalAmount)}
+                      </div>
+                      <div className="font-mono text-[11px] text-graphite-500">
+                        Balance: <strong className={inv.balanceDue > 0 ? "text-stock-out" : "text-stock-in"}>{formatCurrency(inv.balanceDue)}</strong>
+                      </div>
+                    </Td>
+                    <Td>
+                      <Badge
+                        tone={
+                          isPaid
+                            ? "in"
+                            : isAwaitingDelivery
+                            ? "neutral"
+                            : inv.status === "overdue"
+                            ? "out"
+                            : "low"
+                        }
+                      >
+                        {isPaid
+                          ? "PAID"
+                          : isAwaitingDelivery
+                          ? "AWAITING DELIVERY"
+                          : inv.status === "sent"
+                          ? "UNPAID"
+                          : inv.status.toUpperCase()}
+                      </Badge>
+                    </Td>
+                    <Td>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isAwaitingDelivery && inv.orderId && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={PackageCheck}
+                            loading={confirmingOrderId === inv.orderId}
+                            onClick={() => handleConfirmProductReceived(inv.orderId)}
+                          >
+                            Confirm Product Received
+                          </Button>
+                        )}
+                        {!isPaid && !isAwaitingDelivery && inv.status !== "cancelled" && (
+                          <Button size="sm" variant="signal" icon={CreditCard} onClick={() => openCustomerPayModal(inv)}>
+                            {isPayOnDelivery ? "Complete Payment Now" : "Pay Now"}
+                          </Button>
+                        )}
+                        <Button size="sm" variant="outline" icon={Receipt} onClick={() => setReceiptTarget({ invoiceId: inv.id })}>
+                          Receipt
+                        </Button>
+                      </div>
+                    </Td>
+                  </Tr>
+                );
+              })}
             </Table>
           )}
         </Card>
@@ -742,6 +1149,62 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
             </div>
           )}
 
+          {/* Payment Option Radio Cards */}
+          <div>
+            <label className="manifest-label mb-1.5 block">Payment Option</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPaymentOption("pay_now")}
+                className={`rounded-lg border p-3 text-left transition-all ${
+                  paymentOption === "pay_now"
+                    ? "border-signal bg-signal/15 text-graphite-950 dark:text-paper-100"
+                    : "border-graphite-800/15 text-graphite-600 hover:border-graphite-400 dark:border-paper-100/15 dark:text-paper-300"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold">
+                    <CreditCard size={14} className="text-signal-dim dark:text-signal" />
+                    Pay Now (Online / Prepaid)
+                  </span>
+                  <span
+                    className={`h-3.5 w-3.5 rounded-full border-2 ${
+                      paymentOption === "pay_now" ? "border-signal bg-signal" : "border-graphite-400"
+                    }`}
+                  />
+                </div>
+                <p className="mt-1 text-[11px] opacity-80">
+                  Pay immediately once manager confirms your order.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentOption("pay_on_delivery")}
+                className={`rounded-lg border p-3 text-left transition-all ${
+                  paymentOption === "pay_on_delivery"
+                    ? "border-signal bg-signal/15 text-graphite-950 dark:text-paper-100"
+                    : "border-graphite-800/15 text-graphite-600 hover:border-graphite-400 dark:border-paper-100/15 dark:text-paper-300"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold">
+                    <Truck size={14} className="text-emerald-500" />
+                    Pay After Receiving Product
+                  </span>
+                  <span
+                    className={`h-3.5 w-3.5 rounded-full border-2 ${
+                      paymentOption === "pay_on_delivery" ? "border-signal bg-signal" : "border-graphite-400"
+                    }`}
+                  />
+                </div>
+                <p className="mt-1 text-[11px] opacity-80">
+                  Pay on delivery (UPI, Card, or COD) only after you confirm arrival.
+                </p>
+              </button>
+            </div>
+          </div>
+
           <Textarea
             label="Delivery Instructions / Order Notes (Optional)"
             placeholder="e.g. Priority shipping, please contact on arrival..."
@@ -881,6 +1344,135 @@ export default function CustomerPortal({ defaultTab = "catalog" }) {
           </div>
         </Modal>
       )}
+      {/* CUSTOMER PAY NOW MODAL */}
+      <Modal
+        open={!!payModalInv}
+        onClose={() => setPayModalInv(null)}
+        title={`Pay Manager — ${payModalInv?.invoiceNumber || payModalInv?.orderInvoice || ""}`}
+      >
+        {payModalInv && (
+          <form onSubmit={handleConfirmCustomerPayment} className="space-y-4 text-xs">
+            <div className="rounded-tag border border-signal/40 bg-signal/10 p-3.5 flex items-center justify-between">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-graphite-500 dark:text-paper-300/70">
+                  Total Payable Amount
+                </div>
+                <div className="font-mono text-2xl font-bold text-graphite-950 dark:text-paper-100">
+                  {formatCurrency(payModalInv.balanceDue ?? payModalInv.totalAmount)}
+                </div>
+              </div>
+              <div className="text-right space-y-1">
+                {payModalInv.orderInvoice && (
+                  <Badge tone="neutral">Order {payModalInv.orderInvoice}</Badge>
+                )}
+                {payModalInv.invoiceNumber && (
+                  <div className="font-mono text-[10px] text-graphite-500 dark:text-paper-300/70">
+                    Bill {payModalInv.invoiceNumber}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {Array.isArray(payModalInv.items) && payModalInv.items.length > 0 && (
+              <div className="rounded-tag border border-graphite-800/15 dark:border-paper-100/15 overflow-hidden">
+                <div className="bg-graphite-800/5 dark:bg-paper-100/5 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-graphite-500 dark:text-paper-300/70">
+                  Itemized Bill Summary
+                </div>
+                <div className="divide-y divide-graphite-800/10 dark:divide-paper-100/10">
+                  {payModalInv.items.map((it, idx) => (
+                    <div key={it.id || idx} className="flex items-center justify-between px-3 py-2">
+                      <div>
+                        <div className="font-medium text-graphite-900 dark:text-paper-100">
+                          {it.productName || it.description || "Order Item"}
+                        </div>
+                        <div className="font-mono text-[10px] text-graphite-500 dark:text-paper-300/70">
+                          Qty {it.quantity} &times; {formatCurrency(it.unitPrice)}
+                          {Number(it.taxRate || 0) > 0 ? ` (+${it.taxRate}% tax)` : ""}
+                        </div>
+                      </div>
+                      <div className="font-mono font-bold text-graphite-900 dark:text-paper-100">
+                        {formatCurrency(it.lineTotal ?? Number(it.quantity || 0) * Number(it.unitPrice || 0))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {(Number(payModalInv.taxAmount || 0) > 0 || Number(payModalInv.subtotal || 0) > 0) && (
+                  <div className="border-t border-graphite-800/15 dark:border-paper-100/15 bg-graphite-800/5 dark:bg-paper-100/5 px-3 py-2 space-y-0.5 font-mono text-[11px]">
+                    {Number(payModalInv.subtotal || 0) > 0 && (
+                      <div className="flex justify-between text-graphite-500 dark:text-paper-300/70">
+                        <span>Subtotal</span>
+                        <span>{formatCurrency(payModalInv.subtotal)}</span>
+                      </div>
+                    )}
+                    {Number(payModalInv.taxAmount || 0) > 0 && (
+                      <div className="flex justify-between text-graphite-500 dark:text-paper-300/70">
+                        <span>Tax</span>
+                        <span>{formatCurrency(payModalInv.taxAmount)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-bold text-graphite-950 dark:text-paper-100 pt-0.5">
+                      <span>Total Due</span>
+                      <span>{formatCurrency(payModalInv.balanceDue ?? payModalInv.totalAmount)}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div>
+              <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-graphite-500 dark:text-paper-300/70">
+                Select Payment Method
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: "upi", label: "UPI / Instant QR", hint: "GPay, PhonePe, Paytm" },
+                  { id: "card", label: "Credit / Debit Card", hint: "Visa, Mastercard, RuPay" },
+                  { id: "bank_transfer", label: "Bank Transfer", hint: "NEFT / IMPS / NetBanking" },
+                  { id: "cash_on_delivery", label: "Cash to Manager", hint: "COD / Direct Cash" },
+                ].map((m) => {
+                  const active = payMethod === m.id;
+                  return (
+                    <button
+                      type="button"
+                      key={m.id}
+                      onClick={() => setPayMethod(m.id)}
+                      className={`rounded-tag border p-2.5 text-left transition-all ${
+                        active
+                          ? "border-signal bg-signal/15 ring-1 ring-signal text-graphite-950 dark:text-paper-100"
+                          : "border-graphite-800/15 hover:border-graphite-800/35 dark:border-paper-100/15 dark:hover:border-paper-100/35 text-graphite-700 dark:text-paper-300"
+                      }`}
+                    >
+                      <div className="font-semibold text-xs flex items-center justify-between">
+                        {m.label}
+                        {active && <Check size={13} className="text-signal" />}
+                      </div>
+                      <div className="text-[10px] text-graphite-500 dark:text-paper-300/60 mt-0.5">
+                        {m.hint}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" type="button" onClick={() => setPayModalInv(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="signal" icon={CreditCard} loading={paying}>
+                Complete Payment ({formatCurrency(payModalInv.balanceDue ?? payModalInv.totalAmount)})
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* ITEMIZED RECEIPT MODAL */}
+      <BillReceiptModal
+        open={!!receiptTarget}
+        invoiceId={receiptTarget?.invoiceId}
+        onClose={() => setReceiptTarget(null)}
+      />
     </div>
   );
 }

@@ -12,18 +12,13 @@ import { Loader, EmptyState } from "../components/common/Loader";
 import { useToast } from "../components/common/Toast";
 import { useAuth } from "../context/AuthContext";
 import customerService from "../services/customerService";
-import { mockCustomers } from "../data/mockData";
 import { formatCurrency, formatDate } from "../utils/formatters";
 
 const emptyForm = { name: "", email: "", phone: "" };
 
 export default function Customers() {
   const { user } = useAuth();
-
-  // Strict role protection: Customers must never access customer management or add customers
-  if (user?.role === "Customer") {
-    return <Navigate to="/" replace />;
-  }
+  const isCustomer = user?.role === "Customer";
 
   const { toast } = useToast();
   const [customers, setCustomers] = useState([]);
@@ -36,24 +31,25 @@ export default function Customers() {
   const [confirmDelete, setConfirmDelete] = useState(null);
 
   const loadCustomers = async () => {
+    if (isCustomer) return;
     try {
       setLoading(true);
       const res = await customerService.getAll();
-      if (Array.isArray(res) && res.length > 0) {
-        setCustomers(res);
-      } else {
-        setCustomers(mockCustomers);
-      }
+      setCustomers(Array.isArray(res) ? res : []);
     } catch {
-      setCustomers(mockCustomers);
+      setCustomers([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (isCustomer) return;
     loadCustomers();
-  }, []);
+    const handleUpdate = () => loadCustomers();
+    window.addEventListener("stockpilot-data-updated", handleUpdate);
+    return () => window.removeEventListener("stockpilot-data-updated", handleUpdate);
+  }, [isCustomer]);
 
   const filtered = useMemo(
     () =>
@@ -63,6 +59,11 @@ export default function Customers() {
       ),
     [customers, search]
   );
+
+  // Strict role protection: Customers must never access customer management or add customers
+  if (isCustomer) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const validate = () => {
     const e = {};

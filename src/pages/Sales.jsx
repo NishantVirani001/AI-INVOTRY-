@@ -27,7 +27,6 @@ import { useAuth } from "../context/AuthContext";
 import orderService from "../services/orderService";
 import productService from "../services/productService";
 import customerService from "../services/customerService";
-import { mockSales, mockCustomers, mockProducts } from "../data/mockData";
 import { formatCurrency, formatDate } from "../utils/formatters";
 
 const emptyForm = {
@@ -47,11 +46,7 @@ const TABS = [
 
 export default function Sales() {
   const { user } = useAuth();
-
-  // Strict role protection: Customers view their orders in CustomerPortal
-  if (user?.role === "Customer") {
-    return <Navigate to="/customer/orders" replace />;
-  }
+  const isCustomer = user?.role === "Customer";
 
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -72,6 +67,7 @@ export default function Sales() {
   const [error, setError] = useState("");
 
   const loadData = async () => {
+    if (isCustomer) return;
     try {
       setLoading(true);
       const [salesRes, prodsRes, custsRes] = await Promise.allSettled([
@@ -81,7 +77,7 @@ export default function Sales() {
       ]);
 
       const salesList =
-        salesRes.status === "fulfilled" && Array.isArray(salesRes.value) && salesRes.value.length > 0
+        salesRes.status === "fulfilled" && Array.isArray(salesRes.value)
           ? salesRes.value.map((s, idx) => ({
               ...s,
               id: s.id || `ord_${idx + 1}`,
@@ -92,19 +88,15 @@ export default function Sales() {
               status: s.status || "Completed",
               date: s.date || new Date().toISOString().slice(0, 10),
             }))
-          : [
-              { id: "ord_101", invoice: "INV-101", customer: "Denver Build Co.", items: 5, total: 1150, status: "Completed", date: "2026-03-10" },
-              { id: "ord_102", invoice: "INV-102", customer: "Apex Industrial Supplies", items: 20, total: 460, status: "Accepted", date: "2026-03-11" },
-              { id: "ord_103", invoice: "INV-103", customer: "Denver Build Co.", items: 2, total: 1518, status: "Pending", date: "2026-03-12" },
-            ];
+          : [];
       const prodsList =
-        prodsRes.status === "fulfilled" && Array.isArray(prodsRes.value) && prodsRes.value.length > 0
+        prodsRes.status === "fulfilled" && Array.isArray(prodsRes.value)
           ? prodsRes.value
-          : [{ id: "p_1", sku: "PWR-1", name: "Power Drill X", quantity: 30, price: 230 }];
+          : [];
       const custList =
-        custsRes.status === "fulfilled" && Array.isArray(custsRes.value) && custsRes.value.length > 0
+        custsRes.status === "fulfilled" && Array.isArray(custsRes.value)
           ? custsRes.value
-          : [{ id: "c_1", name: "Denver Build Co." }, { id: "c_2", name: "Apex Industrial Supplies" }];
+          : [];
 
       setSales(salesList);
       setProducts(prodsList);
@@ -113,26 +105,26 @@ export default function Sales() {
       if (prodsList.length > 0 && !form.product) {
         setForm((prev) => ({
           ...prev,
-          customer: custList[0]?.name || "Denver Build Co.",
+          customer: custList[0]?.name || "Direct Customer",
           product: prodsList[0].sku,
         }));
       }
     } catch {
-      setSales([
-        { id: "ord_101", invoice: "INV-101", customer: "Denver Build Co.", items: 5, total: 1150, status: "Completed", date: "2026-03-10" },
-        { id: "ord_102", invoice: "INV-102", customer: "Apex Industrial Supplies", items: 20, total: 460, status: "Accepted", date: "2026-03-11" },
-        { id: "ord_103", invoice: "INV-103", customer: "Denver Build Co.", items: 2, total: 1518, status: "Pending", date: "2026-03-12" },
-      ]);
-      setProducts([{ id: "p_1", sku: "PWR-1", name: "Power Drill X", quantity: 30, price: 230 }]);
-      setCustomers([{ id: "c_1", name: "Denver Build Co." }]);
+      setSales([]);
+      setProducts([]);
+      setCustomers([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (isCustomer) return;
     loadData();
-  }, []);
+    const handleUpdate = () => loadData();
+    window.addEventListener("stockpilot-data-updated", handleUpdate);
+    return () => window.removeEventListener("stockpilot-data-updated", handleUpdate);
+  }, [isCustomer]);
 
   // Sync tab with URL param if present
   useEffect(() => {
@@ -169,6 +161,11 @@ export default function Sales() {
       });
   }, [sales, activeTab, search]);
 
+  // Strict role protection: Customers view their orders in CustomerPortal
+  if (isCustomer) {
+    return <Navigate to="/customer/orders" replace />;
+  }
+
   // Accept incoming customer order
   const handleAcceptOrder = async (order) => {
     setProcessingOrderId(order.id);
@@ -179,7 +176,13 @@ export default function Sales() {
       setSales((prev) =>
         prev.map((s) =>
           s.id === order.id || s.invoice === order.invoice
-            ? { ...s, status: "Accepted" }
+            ? {
+                ...s,
+                status: "Accepted",
+                invoiceId: res?.invoiceId || s.invoiceId,
+                invoiceNumber: res?.invoiceNumber || s.invoiceNumber,
+                paymentStatus: res?.paymentStatus || "sent",
+              }
             : s
         )
       );
@@ -368,6 +371,12 @@ export default function Sales() {
             <CheckCircle2 size={12} /> Accepted (Stock Allocated)
           </span>
         );
+      case "delivered":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-teal-600 dark:text-teal-400">
+            <PackageCheck size={12} /> Delivered (Ready to Pay)
+          </span>
+        );
       case "Completed":
         return (
           <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
@@ -477,11 +486,12 @@ export default function Sales() {
         ) : (
           <Table
             columns={[
-              { key: "invoice", label: "Invoice" },
+              { key: "invoice", label: "Order #" },
               { key: "customer", label: "Customer" },
               { key: "items", label: "Ordered Items" },
               { key: "total", label: "Total Amount" },
               { key: "status", label: "Fulfillment Status" },
+              { key: "payment", label: "Bill & Payment" },
               { key: "date", label: "Date Received" },
               { key: "actions", label: "Supplier Actions" },
             ]}
@@ -524,6 +534,50 @@ export default function Sales() {
                   </Td>
 
                   <Td>{getStatusBadge(s.status)}</Td>
+
+                  <Td>
+                    {s.paymentStatus === "paid" ? (
+                      <div>
+                        <Badge tone="in">PAID</Badge>
+                        {s.invoiceNumber && (
+                          <span className="mt-0.5 block font-mono text-[10px] text-graphite-400">
+                            {s.invoiceNumber}
+                          </span>
+                        )}
+                      </div>
+                    ) : s.paymentStatus === "partial" ? (
+                      <div>
+                        <Badge tone="low">PARTIAL</Badge>
+                        {s.invoiceNumber && (
+                          <span className="mt-0.5 block font-mono text-[10px] text-graphite-400">
+                            {s.invoiceNumber}
+                          </span>
+                        )}
+                      </div>
+                    ) : s.paymentStatus === "awaiting_delivery" || s.paymentOption === "pay_on_delivery" ? (
+                      <div>
+                        <Badge tone="neutral">
+                          {s.deliveryStatus === "delivered" ? "UNPAID (DELIVERED)" : "PAY ON DELIVERY"}
+                        </Badge>
+                        {s.invoiceNumber && (
+                          <span className="mt-0.5 block font-mono text-[10px] text-graphite-400">
+                            {s.invoiceNumber}
+                          </span>
+                        )}
+                      </div>
+                    ) : s.status === "Accepted" || s.status === "Completed" || s.status === "delivered" ? (
+                      <div>
+                        <Badge tone="low">UNPAID</Badge>
+                        {s.invoiceNumber && (
+                          <span className="mt-0.5 block font-mono text-[10px] text-graphite-400">
+                            {s.invoiceNumber}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <Badge tone="neutral">—</Badge>
+                    )}
+                  </Td>
 
                   <Td className="text-graphite-500 dark:text-paper-300/60 font-mono text-xs">
                     {formatDate(s.date)}

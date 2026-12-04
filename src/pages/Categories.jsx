@@ -8,7 +8,6 @@ import { Input, Textarea } from "../components/common/Input";
 import { Loader } from "../components/common/Loader";
 import { useToast } from "../components/common/Toast";
 import categoryService from "../services/categoryService";
-import { mockCategories } from "../data/mockData";
 
 const emptyForm = { name: "", description: "" };
 
@@ -26,13 +25,9 @@ export default function Categories() {
     try {
       setLoading(true);
       const res = await categoryService.getAll();
-      if (Array.isArray(res)) {
-        setCategories(res);
-      } else {
-        setCategories(mockCategories);
-      }
+      setCategories(Array.isArray(res) ? res : []);
     } catch {
-      setCategories(mockCategories);
+      setCategories([]);
     } finally {
       setLoading(false);
     }
@@ -40,6 +35,9 @@ export default function Categories() {
 
   useEffect(() => {
     loadCategories();
+    const handleUpdate = () => loadCategories();
+    window.addEventListener("stockpilot-data-updated", handleUpdate);
+    return () => window.removeEventListener("stockpilot-data-updated", handleUpdate);
   }, []);
 
   const openAdd = () => {

@@ -17,6 +17,16 @@ def invalidate_purchases_cache():
     global _purchases_cache, _purchases_cache_time
     _purchases_cache = None
     _purchases_cache_time = 0
+    try:
+        from backend.routers.notifications import invalidate_notifications_cache
+        invalidate_notifications_cache()
+    except Exception:
+        pass
+    try:
+        from backend.routers.reports import invalidate_reports_cache
+        invalidate_reports_cache()
+    except Exception:
+        pass
 
 class PurchaseCreate(BaseModel):
     supplier: str # Name or ID
@@ -84,6 +94,8 @@ def create_purchase(data: PurchaseCreate, db: Session = Depends(get_db)):
     total_cost = round(prod.cost * qty, 2)
     po_id = f"pu_{uuid.uuid4().hex[:8]}"
     po_num = f"PO-{5580 + db.query(models.PurchaseOrder).count() + 1}"
+    while db.query(models.PurchaseOrder).filter(models.PurchaseOrder.po_number == po_num).first():
+        po_num = f"PO-{uuid.uuid4().hex[:6].upper()}"
 
     new_po = models.PurchaseOrder(
         id=po_id,
@@ -103,11 +115,21 @@ def create_purchase(data: PurchaseCreate, db: Session = Depends(get_db)):
         cost=prod.cost,
     )
     db.add(po_item)
+    db.flush()
+
+    # Auto-generate corresponding Supplier Payable Bill for this Purchase Order
+    try:
+        from backend.routers.billing import create_supplier_bill_from_purchase, invalidate_billing_cache
+        create_supplier_bill_from_purchase(new_po, db, auto_commit=False)
+    except Exception:
+        invalidate_billing_cache = None
 
     db.commit()
     db.refresh(new_po)
     invalidate_purchases_cache()
     invalidate_dashboard_cache()
+    if invalidate_billing_cache:
+        invalidate_billing_cache()
 
     return {
         "id": new_po.id,
@@ -151,4 +173,10 @@ def receive_purchase_order(po_id: str, db: Session = Depends(get_db)):
     invalidate_dashboard_cache()
     from backend.routers.products import invalidate_products_cache
     invalidate_products_cache()
+    try:
+        import backend.routers.suppliers as _sups_mod
+        _sups_mod._suppliers_cache = None
+        _sups_mod._suppliers_cache_time = 0
+    except Exception:
+        pass
     return {"status": "ok", "message": f"PO {po.po_number} marked as Received and inventory updated."}

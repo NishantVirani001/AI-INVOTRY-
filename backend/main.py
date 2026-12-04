@@ -1,26 +1,27 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.database import engine, Base
+from backend.database import engine, Base, ACTIVE_DB_BACKEND
 import backend.models.core as models
 
 # Import modular routers
-from backend.routers import auth, products, categories, suppliers, orders, purchases, dashboard, ai, customers, notifications, reports
+from backend.routers import auth, products, categories, suppliers, orders, purchases, dashboard, ai, customers, notifications, reports, billing
 
-import threading
 from contextlib import asynccontextmanager
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Non-blocking warm-up of the database connection pool
-    def _warmup():
-        try:
-            from sqlalchemy import text
-            Base.metadata.create_all(bind=engine)
-            with engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-        except Exception:
-            pass
-    threading.Thread(target=_warmup, daemon=True).start()
+    # Initialize schema and seed initial demo data if database is empty
+    try:
+        from sqlalchemy import text
+        Base.metadata.create_all(bind=engine)
+        from backend.database import ensure_billing_schema_columns
+        ensure_billing_schema_columns(engine)
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        from backend.seed import seed
+        seed()
+    except Exception as exc:
+        print(f"Database startup initialization warning: {exc}")
     yield
 
 app = FastAPI(
@@ -47,11 +48,13 @@ app.include_router(categories.router)
 app.include_router(suppliers.router)
 app.include_router(customers.router)
 app.include_router(orders.router)
+app.include_router(orders.orders_alias_router)
 app.include_router(purchases.router)
 app.include_router(dashboard.router)
 app.include_router(ai.router)
 app.include_router(notifications.router)
 app.include_router(reports.router)
+app.include_router(billing.router)
 
 
 @app.get("/")
@@ -62,6 +65,7 @@ def read_root():
         "status": "ok",
         "service": "StockPilot API",
         "version": "1.0.0",
+        "database": ACTIVE_DB_BACKEND,
         "docs": "/docs",
     }
 

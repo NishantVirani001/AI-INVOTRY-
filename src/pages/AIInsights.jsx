@@ -7,7 +7,14 @@ import Badge from "../components/common/Badge";
 import Table, { Td, Tr } from "../components/common/Table";
 import { Loader } from "../components/common/Loader";
 import aiService from "../services/aiService";
-import { aiInsights as mockAiInsights } from "../data/mockData";
+
+const emptyInsights = {
+  predictedLowStock: [],
+  reorderRecommendations: [],
+  fastMoving: [],
+  slowMoving: [],
+  anomalies: [],
+};
 
 export default function AIInsights() {
   const navigate = useNavigate();
@@ -22,18 +29,22 @@ export default function AIInsights() {
         if (data && data.predictedLowStock) {
           setInsights(data);
         } else {
-          setInsights(mockAiInsights);
+          setInsights(emptyInsights);
         }
       } catch {
-        setInsights(mockAiInsights);
+        setInsights(emptyInsights);
       } finally {
         setLoading(false);
       }
     }
     loadInsights();
+
+    const handleUpdate = () => loadInsights();
+    window.addEventListener("stockpilot-data-updated", handleUpdate);
+    return () => window.removeEventListener("stockpilot-data-updated", handleUpdate);
   }, []);
 
-  const data = insights || mockAiInsights;
+  const data = insights || emptyInsights;
   const predicted = data.predictedLowStock || [];
   const recommendations = data.reorderRecommendations || [];
   const fast = data.fastMoving || [];

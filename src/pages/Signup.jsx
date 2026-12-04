@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Warehouse, UserPlus, Shield, UserCheck } from "lucide-react";
+import { Warehouse, UserPlus, Shield, UserCheck, MailCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Input } from "../components/common/Input";
 import Button from "../components/common/Button";
@@ -20,7 +20,7 @@ export default function Signup() {
   const [formError, setFormError] = useState("");
 
   if (user) {
-    return <Navigate to={location.state?.from || "/"} replace />;
+    return <Navigate to={location.state?.from || "/dashboard"} replace />;
   }
 
   const submit = async (e) => {
@@ -50,9 +50,9 @@ export default function Signup() {
     if (res.success) {
       toast({
         type: "success",
-        message: `Account created successfully! Welcome to StockPilot, ${res.user.name.split(" ")[0]}.`,
+        message: `Account created! Welcome to StockPilot, ${res.user.name.split(" ")[0]}. A welcome email has been dispatched to ${res.user.email}.`,
       });
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
     } else {
       setFormError(res.error || "Failed to create account.");
     }
@@ -143,6 +143,11 @@ export default function Signup() {
               {formError || error}
             </p>
           )}
+
+          <div className="flex items-start gap-2 rounded-tag border border-graphite-800/10 bg-paper-200/70 px-3 py-2 text-[11px] text-graphite-700 dark:border-paper-100/10 dark:bg-graphite-800/60 dark:text-paper-300">
+            <MailCheck size={14} className="mt-0.5 shrink-0 text-signal" />
+            <span>A welcome email with your workspace details will be dispatched to your inbox right after signup.</span>
+          </div>
 
           <Button type="submit" className="w-full" loading={loading}>
             <UserPlus size={16} className="mr-1.5" />

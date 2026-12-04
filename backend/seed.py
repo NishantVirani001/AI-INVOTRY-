@@ -1,12 +1,12 @@
 import sys
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 import bcrypt
 
 # Ensure backend can be imported
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from backend.database import SessionLocal, engine, Base
+from backend.database import SessionLocal, engine, Base, ensure_billing_schema_columns
 import backend.models.core as models
 
 def hash_pw(plain: str) -> str:
@@ -14,6 +14,7 @@ def hash_pw(plain: str) -> str:
 
 def seed():
     Base.metadata.create_all(bind=engine)
+    ensure_billing_schema_columns(engine)
     db = SessionLocal()
 
     try:
@@ -25,6 +26,7 @@ def seed():
                 models.User(id="u1", name="Ava Whitfield", email="admin@stockpilot.io", hashed_password=default_pw, role="Admin", avatar_color="#F5C518"),
                 models.User(id="u2", name="Marcus Reyes", email="manager@stockpilot.io", hashed_password=default_pw, role="Manager", avatar_color="#4C8DFF"),
                 models.User(id="u3", name="Priya Nair", email="employee@stockpilot.io", hashed_password=default_pw, role="Employee", avatar_color="#33C481"),
+                models.User(id="u4", name="Denver Build Co.", email="customer@stockpilot.io", hashed_password=default_pw, role="Customer", avatar_color="#F97316"),
             ]
             db.add_all(users)
 
@@ -150,6 +152,261 @@ def seed():
                 models.StockQuant(id="sq3", product_id="p2", location_id="loc2", quantity=8, lot_number="LOT-2026-B1"),
             ]
             db.add_all(quants)
+
+        # Seed Billing Invoices & Payments
+        if not db.query(models.Invoice).first():
+            print("Seeding Billing Invoices & Payments...")
+            now = datetime.utcnow()
+            invoices = [
+                models.Invoice(
+                    id="bill1",
+                    invoice_number="BILL-1001",
+                    bill_type="customer_receivable",
+                    order_id="sl1",
+                    customer_id="cu4",
+                    customer_name="Riverside Contractors",
+                    issue_date=now - timedelta(days=25),
+                    due_date=now - timedelta(days=10),
+                    subtotal=488.96,
+                    tax_rate=18.0,
+                    tax_amount=88.01,
+                    discount_amount=0.0,
+                    total_amount=576.97,
+                    amount_paid=576.97,
+                    status="paid",
+                    ai_risk_score=0,
+                    notes="Settled in full via wire transfer (Order INV-10245)",
+                    created_at=now - timedelta(days=25),
+                ),
+                models.Invoice(
+                    id="bill2",
+                    invoice_number="BILL-1002",
+                    bill_type="customer_receivable",
+                    order_id="sl2",
+                    customer_id="cu1",
+                    customer_name="Denver Build Co.",
+                    issue_date=now - timedelta(days=12),
+                    due_date=now + timedelta(days=8),
+                    subtotal=93.75,
+                    tax_rate=18.0,
+                    tax_amount=16.88,
+                    discount_amount=0.0,
+                    total_amount=110.63,
+                    amount_paid=50.00,
+                    status="partial",
+                    ai_risk_score=22,
+                    notes="Partial deposit received (Order INV-10244)",
+                    created_at=now - timedelta(days=12),
+                ),
+                models.Invoice(
+                    id="bill3",
+                    invoice_number="BILL-1003",
+                    bill_type="customer_receivable",
+                    order_id="sl3",
+                    customer_id="cu2",
+                    customer_name="Harlow Renovations",
+                    issue_date=now - timedelta(days=24),
+                    due_date=now - timedelta(days=9),
+                    subtotal=275.00,
+                    tax_rate=18.0,
+                    tax_amount=49.50,
+                    discount_amount=0.0,
+                    total_amount=324.50,
+                    amount_paid=0.0,
+                    status="overdue",
+                    ai_risk_score=62,
+                    notes="Net-15 invoice past due (Order INV-10243)",
+                    created_at=now - timedelta(days=24),
+                ),
+                models.Invoice(
+                    id="bill4",
+                    invoice_number="BILL-1004",
+                    bill_type="customer_receivable",
+                    order_id="sl5",
+                    customer_id="cu4",
+                    customer_name="Riverside Contractors",
+                    issue_date=now - timedelta(days=3),
+                    due_date=now + timedelta(days=12),
+                    subtotal=672.00,
+                    tax_rate=18.0,
+                    tax_amount=120.96,
+                    discount_amount=20.00,
+                    total_amount=772.96,
+                    amount_paid=0.0,
+                    status="sent",
+                    ai_risk_score=27,
+                    notes="Standard Net-15 wholesale invoice (Order INV-10241)",
+                    created_at=now - timedelta(days=3),
+                ),
+            ]
+            db.add_all(invoices)
+            db.flush()
+
+            invoice_items = [
+                models.InvoiceItem(id="bii1", invoice_id="bill1", product_id="p1", description="18V Cordless Drill (PWR-2201)", quantity=4, unit_price=89.99, line_total=359.96),
+                models.InvoiceItem(id="bii2", invoice_id="bill1", product_id="p2", description="Angle Grinder 4.5in (PWR-2214)", quantity=2, unit_price=64.50, line_total=129.00),
+                models.InvoiceItem(id="bii3", invoice_id="bill2", product_id="p3", description="Claw Hammer 16oz (HND-1042)", quantity=5, unit_price=18.75, line_total=93.75),
+                models.InvoiceItem(id="bii4", invoice_id="bill3", product_id="p10", description="Duplex Outlet (10 pack) (ELC-7715)", quantity=10, unit_price=27.50, line_total=275.00),
+                models.InvoiceItem(id="bii5", invoice_id="bill4", product_id="p11", description="Reciprocating Saw (PWR-2230)", quantity=6, unit_price=112.00, line_total=672.00),
+            ]
+            db.add_all(invoice_items)
+
+            payments = [
+                models.Payment(
+                    id="pay1",
+                    invoice_id="bill1",
+                    amount=576.97,
+                    transaction_direction="inflow",
+                    payment_method="bank_transfer",
+                    reference_number="WIRE-2026-8812",
+                    payment_date=now - timedelta(days=14),
+                    notes="Full settlement for BILL-1001",
+                ),
+                models.Payment(
+                    id="pay2",
+                    invoice_id="bill2",
+                    amount=50.00,
+                    transaction_direction="inflow",
+                    payment_method="upi",
+                    reference_number="UPI-2026-4409",
+                    payment_date=now - timedelta(days=5),
+                    notes="Advance partial installment",
+                ),
+            ]
+            db.add_all(payments)
+
+        # Seed Supplier Payable Bills & Outgoing Payments for existing Purchase Orders
+        db.flush()
+        if not db.query(models.Invoice).filter(models.Invoice.bill_type == "supplier_payable").first():
+            print("Seeding Supplier Bills & Outgoing Payments...")
+            now = datetime.utcnow()
+            pos_by_id = {po.id: po for po in db.query(models.PurchaseOrder).all()}
+            suppliers_by_id = {s.id: s for s in db.query(models.Supplier).all()}
+
+            supplier_bills_spec = [
+                {
+                    "id": "sbill1",
+                    "item_id": "sbii1",
+                    "pay_id": "spay1",
+                    "invoice_number": "PBILL-2001",
+                    "po_id": "pu1",
+                    "default_sup_id": "s1",
+                    "default_sup_name": "Apex Power Systems",
+                    "issue_days": 20,
+                    "due_days": -5,
+                    "total": 2160.00,
+                    "paid": 2160.00,
+                    "status": "paid",
+                    "risk": 0,
+                    "notes": "Full supplier settlement for PO-5591 (stock collected)",
+                    "desc": "Stock Procurement — PO-5591 (18V Cordless Drill x40)",
+                    "qty": 40,
+                    "unit_price": 54.0,
+                    "pay_method": "bank_transfer",
+                    "pay_ref": "ACH-SUP-5591",
+                    "pay_days": 6,
+                },
+                {
+                    "id": "sbill2",
+                    "item_id": "sbii2",
+                    "pay_id": "spay2",
+                    "invoice_number": "PBILL-2002",
+                    "po_id": "pu2",
+                    "default_sup_id": "s2",
+                    "default_sup_name": "Precision Tools Co.",
+                    "issue_days": 8,
+                    "due_days": 7,
+                    "total": 1420.50,
+                    "paid": 500.00,
+                    "status": "partial",
+                    "risk": 28,
+                    "notes": "Advance deposit paid for PO-5590 restock",
+                    "desc": "Stock Procurement — PO-5590 (Angle Grinder Restock)",
+                    "qty": 1,
+                    "unit_price": 1420.50,
+                    "pay_method": "bank_transfer",
+                    "pay_ref": "WIRE-SUP-5590",
+                    "pay_days": 4,
+                },
+                {
+                    "id": "sbill3",
+                    "item_id": None,
+                    "pay_id": None,
+                    "invoice_number": "PBILL-2003",
+                    "po_id": "pu3",
+                    "default_sup_id": "s4",
+                    "default_sup_name": "Fastener Depot",
+                    "issue_days": 19,
+                    "due_days": -4,
+                    "total": 980.00,
+                    "paid": 0.0,
+                    "status": "overdue",
+                    "risk": 58,
+                    "notes": "Pending supplier payable for PO-5589 delivery",
+                    "desc": "Stock Procurement — PO-5589 (M8 Hex Bolt Pack)",
+                    "qty": 1,
+                    "unit_price": 980.00,
+                    "pay_method": None,
+                    "pay_ref": None,
+                    "pay_days": None,
+                },
+            ]
+
+            for spec in supplier_bills_spec:
+                po = pos_by_id.get(spec["po_id"])
+                sup_id = po.supplier_id if po else spec["default_sup_id"]
+                sup_obj = suppliers_by_id.get(sup_id)
+                sup_name = sup_obj.name if sup_obj else spec["default_sup_name"]
+                total_amt = float(po.total) if po and po.total else spec["total"]
+
+                sb = models.Invoice(
+                    id=spec["id"],
+                    invoice_number=spec["invoice_number"],
+                    bill_type="supplier_payable",
+                    purchase_id=po.id if po else None,
+                    supplier_id=sup_obj.id if sup_obj else None,
+                    customer_name=sup_name,
+                    issue_date=now - timedelta(days=spec["issue_days"]),
+                    due_date=now + timedelta(days=spec["due_days"]),
+                    subtotal=total_amt,
+                    tax_rate=0.0,
+                    tax_amount=0.0,
+                    discount_amount=0.0,
+                    total_amount=total_amt,
+                    amount_paid=min(total_amt, spec["paid"]),
+                    status=spec["status"],
+                    ai_risk_score=spec["risk"],
+                    notes=spec["notes"],
+                    created_at=now - timedelta(days=spec["issue_days"]),
+                )
+                db.add(sb)
+                db.flush()
+
+                db.add(
+                    models.InvoiceItem(
+                        id=spec["item_id"] or f"sbii_{spec['id']}",
+                        invoice_id=sb.id,
+                        product_id="p1" if spec["po_id"] == "pu1" else None,
+                        description=spec["desc"],
+                        quantity=spec["qty"],
+                        unit_price=round(total_amt / spec["qty"], 2) if spec["qty"] else total_amt,
+                        line_total=total_amt,
+                    )
+                )
+
+                if spec["paid"] > 0 and spec["pay_id"]:
+                    db.add(
+                        models.Payment(
+                            id=spec["pay_id"],
+                            invoice_id=sb.id,
+                            amount=min(total_amt, spec["paid"]),
+                            transaction_direction="outflow",
+                            payment_method=spec["pay_method"] or "bank_transfer",
+                            reference_number=spec["pay_ref"],
+                            payment_date=now - timedelta(days=spec["pay_days"] or 1),
+                            notes=f"Supplier payment for {spec['invoice_number']}",
+                        )
+                    )
 
         db.commit()
         print("Database successfully seeded with realistic data!")

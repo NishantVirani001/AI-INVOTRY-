@@ -94,20 +94,18 @@ export function notifyDataChanged(endpoint = "") {
   } catch {}
 }
 
-// Pre-warm backend silently on load
+// Pre-warm backend silently on load (works for both remote URLs and local proxy)
 if (typeof window !== "undefined") {
   setTimeout(() => {
     const base = getBackendUrl();
-    if (base) {
-      testBackendConnection(base).then((res) => {
-        window.dispatchEvent(
-          new CustomEvent("stockpilot-backend-status", {
-            detail: { status: res.ok ? "online" : "offline", message: res.message, url: base },
-          })
-        );
-      });
-    }
-  }, 800);
+    testBackendConnection(base).then((res) => {
+      window.dispatchEvent(
+        new CustomEvent("stockpilot-backend-status", {
+          detail: { status: res.ok ? "online" : "offline", message: res.message, url: base },
+        })
+      );
+    });
+  }, 400);
 }
 
 // Client-side fallback handler for static hosting / cold starts / offline
@@ -754,7 +752,7 @@ async function request(endpoint, options = {}) {
       const data = isJson ? await res.json() : await res.text();
 
       if (!res.ok) {
-        if (res.status === 405 || res.status === 404 || res.status === 502 || res.status === 503) {
+        if (res.status === 502 || res.status === 503) {
           const fallback = handleClientFallback(endpoint, options);
           if (fallback !== undefined) {
             if (isGet) {

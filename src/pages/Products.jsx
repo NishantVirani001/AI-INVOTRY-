@@ -19,7 +19,6 @@ import supplierService from "../services/supplierService";
 import BarcodeModal from "../components/products/BarcodeModal";
 import ScannerModal from "../components/products/ScannerModal";
 import ShelfAuditModal from "../components/products/ShelfAuditModal";
-import { mockProducts, mockCategories, mockSuppliers } from "../data/mockData";
 import { formatCurrency, stockStatusMeta } from "../utils/formatters";
 
 const emptyForm = {
@@ -35,11 +34,7 @@ const emptyForm = {
 
 export default function Products() {
   const { user } = useAuth();
-
-  // Strict role protection: Customers must never add/edit products or view internal inventory management
-  if (user?.role === "Customer") {
-    return <Navigate to="/customer/catalog" replace />;
-  }
+  const isCustomer = user?.role === "Customer";
 
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -69,6 +64,7 @@ export default function Products() {
 
   // Fetch products, categories, suppliers
   const loadData = async () => {
+    if (isCustomer) return;
     try {
       setLoading(true);
       const [prodsData, catsData, supsData] = await Promise.allSettled([
@@ -100,6 +96,7 @@ export default function Products() {
   };
 
   useEffect(() => {
+    if (isCustomer) return;
     loadData();
 
     const handleUpdate = () => loadData();
@@ -107,7 +104,7 @@ export default function Products() {
     return () => {
       window.removeEventListener("stockpilot-data-updated", handleUpdate);
     };
-  }, []);
+  }, [isCustomer]);
 
   const filtered = useMemo(() => {
     const s = (search || "").toLowerCase();
@@ -121,6 +118,11 @@ export default function Products() {
       return matchesSearch && matchesCategory && matchesStatus;
     });
   }, [products, search, categoryFilter, statusFilter]);
+
+  // Strict role protection: Customers must never add/edit products or view internal inventory management
+  if (isCustomer) {
+    return <Navigate to="/customer/catalog" replace />;
+  }
 
   const openAdd = () => {
     setEditingId(null);

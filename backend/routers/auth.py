@@ -1,11 +1,16 @@
 import uuid
 import random
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 from backend.database import get_db
 import backend.models.core as models
 from backend.auth_utils import verify_password, hash_password, create_access_token, get_current_user
+from backend.services.email_service import (
+    extract_client_metadata,
+    send_login_alert_email,
+    send_welcome_email,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
@@ -35,7 +40,12 @@ class LoginResponse(BaseModel):
     user: UserResponse
 
 @router.post("/login", response_model=LoginResponse)
-def login(req: LoginRequest, db: Session = Depends(get_db)):
+def login(
+    req: LoginRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     user = db.query(models.User).filter(models.User.email == req.email.strip().lower()).first()
     if not user or not verify_password(req.password, user.hashed_password):
         raise HTTPException(
@@ -44,6 +54,20 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
         )
     
     token = create_access_token(data={"sub": user.id, "role": user.role})
+
+    try:
+        ip_address, user_agent = extract_client_metadata(request)
+        background_tasks.add_task(
+            send_login_alert_email,
+            user.name,
+            user.email,
+            user.role,
+            ip_address,
+            user_agent,
+        )
+    except Exception:
+        pass
+
     user_data = UserResponse(
         id=user.id,
         name=user.name,
@@ -54,7 +78,11 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     return LoginResponse(access_token=token, user=user_data)
 
 @router.post("/signup", response_model=LoginResponse, status_code=status.HTTP_201_CREATED)
-def signup(req: SignupRequest, db: Session = Depends(get_db)):
+def signup(
+    req: SignupRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     clean_email = req.email.strip().lower()
     if not clean_email or "@" not in clean_email:
         raise HTTPException(
@@ -110,6 +138,16 @@ def signup(req: SignupRequest, db: Session = Depends(get_db)):
 
     db.commit()
     db.refresh(new_user)
+
+    try:
+        background_tasks.add_task(
+            send_welcome_email,
+            new_user.name,
+            new_user.email,
+            new_user.role,
+        )
+    except Exception:
+        pass
 
     token = create_access_token(data={"sub": new_user.id, "role": new_user.role})
     user_data = UserResponse(

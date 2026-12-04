@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, X, Send, CheckCircle2, ShoppingCart, Loader2 } from "lucide-react";
+import { Sparkles, X, Send, CheckCircle2, ShoppingCart, Loader2, Mail } from "lucide-react";
 import aiService from "../../services/aiService";
-import { aiChatCannedResponses, mockPurchases } from "../../data/mockData";
 import { formatCurrency } from "../../utils/formatters";
 
 const WELCOME = {
   role: "assistant",
-  text: "Hello! I am your StockPilot AI Copilot. Ask me to check live stock, list low inventory, draft purchase orders, or view warehouse metrics.",
+  text: "Hello! I am your StockPilot AI Copilot. Ask me about stockout risks, dead-stock markdowns, overdue invoices, 30-day cashflow, dunning emails, or draft purchase orders.",
 };
 
 const SUGGESTIONS = [
-  "What is our current warehouse stock status?",
-  "List active product categories",
-  "What products are low on stock?",
-  "Total inventory valuation",
+  "Run procurement agent scan",
+  "Show overdue invoices and 30-day cashflow",
+  "Draft a payment reminder email for BILL-1003",
+  "Show stockout risk scores",
+  "Show dead-stock markdown recommendations",
 ];
 
 function fallbackReply() {
@@ -40,29 +40,60 @@ export default function ChatAssistant() {
     setInput("");
     setTyping(true);
 
+    let streamedStarted = false;
     try {
-      const res = await aiService.chat(text);
-      if (res && res.message) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            text: res.message,
-            action: res.action || null,
-            actionExecuted: false,
-          },
-        ]);
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          { role: "assistant", text: fallbackReply(text) },
-        ]);
+      await aiService.streamChat(text, null, {
+        onToken: (delta) => {
+          setTyping(false);
+          if (!streamedStarted) {
+            streamedStarted = true;
+            setMessages((prev) => [
+              ...prev,
+              { role: "assistant", text: delta, action: null, actionExecuted: false },
+            ]);
+          } else {
+            setMessages((prev) => {
+              const updated = [...prev];
+              const lastIdx = updated.length - 1;
+              if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
+                updated[lastIdx] = { ...updated[lastIdx], text: updated[lastIdx].text + delta };
+              }
+              return updated;
+            });
+          }
+        },
+        onAction: (actionPayload) => {
+          setMessages((prev) => {
+            const updated = [...prev];
+            const lastIdx = updated.length - 1;
+            if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
+              updated[lastIdx] = { ...updated[lastIdx], action: actionPayload };
+            }
+            return updated;
+          });
+        },
+        onDone: (finalData) => {
+          if (!streamedStarted && finalData?.message) {
+            streamedStarted = true;
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: "assistant",
+                text: finalData.message,
+                action: finalData.action || null,
+                actionExecuted: false,
+              },
+            ]);
+          }
+        },
+      });
+      if (!streamedStarted) {
+        setMessages((prev) => [...prev, { role: "assistant", text: fallbackReply(text) }]);
       }
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", text: fallbackReply(text) },
-      ]);
+      if (!streamedStarted) {
+        setMessages((prev) => [...prev, { role: "assistant", text: fallbackReply(text) }]);
+      }
     } finally {
       setTyping(false);
     }
@@ -81,7 +112,13 @@ export default function ChatAssistant() {
           ...updated,
           {
             role: "assistant",
-            text: res?.message || (actionPayload.type === "ACCEPT_ORDER" ? "Customer order accepted!" : "Purchase order created successfully!"),
+            text:
+              res?.message ||
+              (actionPayload.type === "ACCEPT_ORDER"
+                ? "Customer order accepted!"
+                : actionPayload.type === "SEND_PAYMENT_REMINDER"
+                  ? "Payment reminder dispatched!"
+                  : "Purchase order created successfully!"),
           },
         ];
       });
@@ -90,7 +127,7 @@ export default function ChatAssistant() {
         ...prev,
         {
           role: "assistant",
-          text: "Failed to execute purchase order. Please verify backend connectivity.",
+          text: "Failed to execute action. Please verify backend connectivity.",
         },
       ]);
     } finally {
@@ -162,11 +199,10 @@ export default function ChatAssistant() {
             {messages.map((m, i) => (
               <div key={i} className="space-y-2">
                 <div
-                  className={`max-w-[88%] rounded-xl px-3.5 py-2.5 ${
-                    m.role === "assistant"
-                      ? "bg-paper-200/70 text-graphite-900 dark:bg-graphite-800 dark:text-paper-100 border border-graphite-800/5 dark:border-paper-100/5"
-                      : "ml-auto bg-signal font-medium text-graphite-950"
-                  }`}
+                  className={`max-w-[88%] rounded-xl px-3.5 py-2.5 ${m.role === "assistant"
+                    ? "bg-paper-200/70 text-graphite-900 dark:bg-graphite-800 dark:text-paper-100 border border-graphite-800/5 dark:border-paper-100/5"
+                    : "ml-auto bg-signal font-medium text-graphite-950"
+                    }`}
                 >
                   {renderFormattedText(m.text)}
                 </div>
@@ -241,6 +277,97 @@ export default function ChatAssistant() {
                           <>
                             <CheckCircle2 size={13} />
                             Accept Order & Deduct Warehouse Stock
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Interactive Payment Reminder Card */}
+                {m.action && m.action.type === "SEND_PAYMENT_REMINDER" && (
+                  <div className="ml-2 max-w-[88%] rounded-lg border border-blue-500/40 bg-blue-500/10 p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 font-bold text-graphite-900 dark:text-paper-100">
+                      <span className="flex items-center gap-1.5">
+                        <Mail size={14} className="text-blue-500" />
+                        Send Payment Reminder
+                      </span>
+                      {m.action.riskLabel && (
+                        <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-300">
+                          {m.action.riskLabel} Risk
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-[11px] text-graphite-700 dark:text-paper-300 space-y-0.5">
+                      <div>Invoice: <span className="text-graphite-900 dark:text-paper-100 font-semibold">{m.action.invoiceNumber}</span></div>
+                      <div>Customer: {m.action.toCustomer}</div>
+                      <div>To: {m.action.toEmail}</div>
+                      <div>Balance Due: {formatCurrency(m.action.balanceDue)} ({m.action.daysOverdue ?? 0}d overdue)</div>
+                      {m.action.subject && <div className="truncate">Subject: {m.action.subject}</div>}
+                    </div>
+                    {m.actionExecuted ? (
+                      <div className="flex items-center gap-1 text-[11px] font-semibold text-stock-in dark:text-stock-in">
+                        <CheckCircle2 size={13} /> Payment Reminder Dispatched
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => executeAction(i, m.action)}
+                        disabled={executingActionId === i}
+                        className="flex w-full items-center justify-center gap-1.5 rounded bg-blue-600 py-1.5 px-3 font-semibold text-white shadow hover:bg-blue-700 disabled:opacity-60"
+                      >
+                        {executingActionId === i ? (
+                          <>
+                            <Loader2 size={12} className="animate-spin" />
+                            Sending Email...
+                          </>
+                        ) : (
+                          <>
+                            <Mail size={13} />
+                            Confirm & Send Payment Reminder
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Interactive Autonomous Procurement Approval Card */}
+                {m.action && m.action.type === "PROCUREMENT_APPROVAL" && (
+                  <div className="ml-2 max-w-[88%] rounded-lg border border-signal/40 bg-signal/10 p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 font-bold text-graphite-900 dark:text-paper-100">
+                      <span className="flex items-center gap-1.5">
+                        <Sparkles size={14} className="text-signal" />
+                        AI Reorder &amp; Supplier Payment Approval
+                      </span>
+                      {m.action.billNumber && (
+                        <span className="font-mono text-[10px] text-signal">{m.action.billNumber}</span>
+                      )}
+                    </div>
+                    <div className="font-mono text-[11px] text-graphite-700 dark:text-paper-300 space-y-0.5">
+                      <div>Product: <span className="text-graphite-900 dark:text-paper-100 font-semibold">{m.action.productName} ({m.action.sku})</span></div>
+                      <div>Supplier: {m.action.supplierName}</div>
+                      <div>Quantity: {m.action.quantity} units</div>
+                      <div>Bill Total: <strong className="text-signal">{formatCurrency(m.action.totalAmount)}</strong></div>
+                    </div>
+                    {m.actionExecuted ? (
+                      <div className="flex items-center gap-1 text-[11px] font-semibold text-stock-in">
+                        <CheckCircle2 size={13} /> Supplier Paid &amp; PO Finalized
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => executeAction(i, m.action)}
+                        disabled={executingActionId === i}
+                        className="flex w-full items-center justify-center gap-1.5 rounded bg-graphite-950 py-1.5 px-3 font-semibold text-paper-100 shadow hover:bg-graphite-900 disabled:opacity-60 dark:bg-signal dark:text-graphite-950 dark:hover:bg-signal/90"
+                      >
+                        {executingActionId === i ? (
+                          <>
+                            <Loader2 size={12} className="animate-spin" />
+                            Approving &amp; Paying...
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 size={13} />
+                            Approve &amp; Pay Supplier
                           </>
                         )}
                       </button>

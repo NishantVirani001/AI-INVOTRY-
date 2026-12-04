@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from backend.database import get_db
 import backend.models.core as models
+from backend.services.forecasting import get_dashboard_intelligence_summary
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
@@ -94,44 +95,116 @@ def get_dashboard_stats(
     # 3. Suppliers count
     total_suppliers = db.query(models.Supplier.id).count()
 
-    # 4. Orders: sales count, revenue, pending orders, and 7-day sales trend
+    # 4. Orders, Invoices, Payments: Revenue, Money Received, Net Balance & 7-day trend
     today = datetime.utcnow().date()
-    start_date = today - timedelta(days=6)
-    start_dt = datetime.combine(start_date, datetime.min.time())
 
     orders = db.query(models.Order).all()
     total_sales_count = len(orders)
-    total_revenue = sum(float(o.total or 0.0) for o in orders if o.status in ["Completed", "Accepted"])
     pending_orders_count = sum(1 for o in orders if o.status == "Pending")
 
-    # 5. Purchase Orders
     purchase_orders = db.query(models.PurchaseOrder).all()
     pending_pos = sum(1 for po in purchase_orders if po.status == "Pending")
 
-    # 6. Real 7-day sales vs purchases trend
+    invoices = (
+        db.query(models.Invoice)
+        .filter(models.Invoice.status != "cancelled")
+        .all()
+    )
+    payments = (
+        db.query(models.Payment)
+        .options(joinedload(models.Payment.invoice))
+        .all()
+    )
+
+    active_inv_ids = {inv.id for inv in invoices}
+    customer_inflows = [
+        p for p in payments
+        if p.invoice_id in active_inv_ids
+        and (
+            (p.transaction_direction == "inflow")
+            or ((p.invoice.bill_type if p.invoice else "customer_receivable") != "supplier_payable")
+        )
+    ]
+    supplier_outflows = [
+        p for p in payments
+        if p.invoice_id in active_inv_ids
+        and (
+            (p.transaction_direction == "outflow")
+            or ((p.invoice.bill_type if p.invoice else "") == "supplier_payable")
+        )
+    ]
+
+    total_money_received = round(sum(float(p.amount or 0.0) for p in customer_inflows), 2)
+    total_money_spent = round(sum(float(p.amount or 0.0) for p in supplier_outflows), 2)
+    net_cash_balance = round(total_money_received - total_money_spent, 2)
+
+    billed_order_ids = {
+        inv.order_id for inv in invoices
+        if inv.order_id and (inv.bill_type or "customer_receivable") != "supplier_payable"
+    }
+    billed_po_ids = {
+        inv.purchase_id for inv in invoices
+        if inv.purchase_id and inv.bill_type == "supplier_payable"
+    }
+
+    unbilled_completed_revenue = sum(
+        float(o.total or 0.0)
+        for o in orders
+        if o.status in ("Completed", "Accepted", "delivered") and o.id not in billed_order_ids
+    )
+    total_revenue = round(total_money_received + unbilled_completed_revenue, 2)
+
+    pending_receivables = round(
+        sum(
+            max(0.0, float(inv.total_amount or 0.0) - float(inv.amount_paid or 0.0))
+            for inv in invoices
+            if (inv.bill_type or "customer_receivable") != "supplier_payable"
+        ),
+        2,
+    )
+
+    # 6. Real 7-day Revenue & Cash-Flow trend (includes today's payments grouped by payment_date)
     sales_trend = []
     for i in range(6, -1, -1):
         day_date = today - timedelta(days=i)
         day_name = day_date.strftime("%a")
         day_label = day_date.strftime("%b %d")
 
-        day_sales = sum(
+        day_paid_in = sum(
+            float(p.amount or 0.0)
+            for p in customer_inflows
+            if p.payment_date and p.payment_date.date() == day_date
+        )
+        day_unbilled_ord = sum(
             float(o.total or 0.0)
             for o in orders
-            if o.date and (o.date.date() if hasattr(o.date, "date") else str(o.date)[:10]) == str(day_date)
+            if o.status in ("Completed", "Accepted", "delivered")
+            and o.id not in billed_order_ids
+            and o.date
+            and (o.date.date() if hasattr(o.date, "date") else None) == day_date
         )
+        day_sales = round(day_paid_in + day_unbilled_ord, 2)
 
-        day_purch = sum(
-            float(p.total or 0.0)
-            for p in purchase_orders
-            if p.date and (p.date.date() if hasattr(p.date, "date") else str(p.date)[:10]) == str(day_date)
+        day_paid_out = sum(
+            float(p.amount or 0.0)
+            for p in supplier_outflows
+            if p.payment_date and p.payment_date.date() == day_date
         )
+        day_unbilled_po = sum(
+            float(po.total or 0.0)
+            for po in purchase_orders
+            if po.id not in billed_po_ids
+            and po.date
+            and (po.date.date() if hasattr(po.date, "date") else None) == day_date
+        )
+        day_purch = round(day_paid_out + day_unbilled_po, 2)
 
         sales_trend.append({
             "day": day_name,
             "date": day_label,
-            "sales": round(day_sales, 2),
-            "purchases": round(day_purch, 2),
+            "sales": day_sales,
+            "cashReceived": round(day_paid_in, 2),
+            "purchases": day_purch,
         })
 
     # 7. Recent transactions eager-loaded with Product
@@ -189,6 +262,8 @@ def get_dashboard_stats(
                 "level": int(hist_level if hist_level > 0 else total_units),
             })
 
+    intelligence_summary = get_dashboard_intelligence_summary(db).model_dump()
+
     result = {
         "totalProducts": total_products,
         "totalCategories": total_categories,
@@ -196,6 +271,10 @@ def get_dashboard_stats(
         "totalSalesCount": total_sales_count,
         "totalInventoryValue": round(total_value, 2),
         "totalRevenue": round(float(total_revenue), 2),
+        "totalMoneyReceived": total_money_received,
+        "totalMoneySpent": total_money_spent,
+        "netCashBalance": net_cash_balance,
+        "pendingReceivables": pending_receivables,
         "lowStockCount": low_stock,
         "outOfStockCount": out_of_stock,
         "inStockCount": in_stock,
@@ -207,6 +286,7 @@ def get_dashboard_stats(
         "salesTrend": sales_trend,
         "inventoryLevels": inv_levels,
         "productStock": product_stock,
+        "inventoryIntelligence": intelligence_summary,
     }
     _stats_cache = result
     _stats_cache_time = now

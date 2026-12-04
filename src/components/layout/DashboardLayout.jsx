@@ -11,10 +11,15 @@ const TITLES = {
   "/suppliers": "Suppliers",
   "/sales": "Sales",
   "/purchases": "Purchases",
+  "/billing": "Billing & Invoicing",
   "/customers": "Customers",
   "/notifications": "Notifications",
   "/reports": "Reports & Analytics",
   "/ai-insights": "AI Insights",
+  "/customer/billing": "My Bills & Payments",
+  "/customer/orders": "My Orders",
+  "/customer/catalog": "Product Catalog",
+  "/customer/activity": "My Activity",
 };
 
 export default function DashboardLayout() {

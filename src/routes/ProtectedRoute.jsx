@@ -14,7 +14,7 @@ export default function ProtectedRoute({ children, roles }) {
     const isAllowed = roles.some((r) => r.toLowerCase().trim() === userRole);
     // Admin always has full access
     if (!isAllowed && userRole !== "admin") {
-      return <Navigate to="/" replace />;
+      return <Navigate to="/dashboard" replace />;
     }
   }
 

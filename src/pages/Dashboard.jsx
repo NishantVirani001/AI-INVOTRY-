@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Boxes, Tags, Truck, ShoppingCart, IndianRupee, AlertTriangle, XCircle, Activity, RefreshCw } from "lucide-react";
+import { Boxes, Tags, Truck, ShoppingCart, IndianRupee, AlertTriangle, XCircle, Activity, RefreshCw, ArrowDownLeft, Wallet } from "lucide-react";
 import PageHeader from "../components/common/PageHeader";
 import StatCard from "../components/dashboard/StatCard";
 import SalesChart from "../components/dashboard/SalesChart";
@@ -8,6 +8,8 @@ import InventoryChart from "../components/dashboard/InventoryChart";
 import CategoryChart from "../components/dashboard/CategoryChart";
 import RecentActivityFeed from "../components/dashboard/RecentActivityFeed";
 import AIInsightsPanel from "../components/dashboard/AIInsightsPanel";
+import InventoryRiskWidget from "../components/dashboard/InventoryRiskWidget";
+import ProcurementAgentPanel from "../components/ai/ProcurementAgentPanel";
 import dashboardService from "../services/dashboardService";
 import { formatCurrency, formatNumber } from "../utils/formatters";
 import { useAuth } from "../context/AuthContext";
@@ -15,10 +17,7 @@ import CustomerPortal from "./CustomerPortal";
 
 export default function Dashboard() {
   const { user } = useAuth();
-
-  if (user?.role === "Customer") {
-    return <CustomerPortal />;
-  }
+  const isCustomer = user?.role === "Customer";
 
   // Pre-load from persisted live state so previous real session data is instant with zero dummy flash
   const [liveStats, setLiveStats] = useState(() => {
@@ -29,10 +28,12 @@ export default function Dashboard() {
       return null;
     }
   });
+  const hasCachedRef = useRef(Boolean(liveStats));
   const [loading, setLoading] = useState(!liveStats);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchDashboard = useCallback(async (isSilent = false) => {
+    if (isCustomer) return;
     if (!isSilent) setLoading(true);
     else setIsRefreshing(true);
 
@@ -41,6 +42,7 @@ export default function Dashboard() {
       const data = await dashboardService.getStats(true);
       if (data) {
         setLiveStats(data);
+        hasCachedRef.current = true;
         try {
           localStorage.setItem("stockpilot_live_stats", JSON.stringify(data));
         } catch {
@@ -53,10 +55,11 @@ export default function Dashboard() {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [isCustomer]);
 
   useEffect(() => {
-    fetchDashboard(Boolean(liveStats));
+    if (isCustomer) return;
+    fetchDashboard(hasCachedRef.current);
 
     // 1. In-tab continuous sync whenever any stock or product is added or edited
     const handleUpdate = () => fetchDashboard(true);
@@ -82,10 +85,10 @@ export default function Dashboard() {
     };
     window.addEventListener("storage", handleStorage);
 
-    // 4. Continuous live telemetry background polling every 7 seconds
+    // 4. Continuous live telemetry background polling every 15 seconds
     const interval = setInterval(() => {
       fetchDashboard(true);
-    }, 7000);
+    }, 15000);
 
     return () => {
       window.removeEventListener("stockpilot-data-updated", handleUpdate);
@@ -94,7 +97,11 @@ export default function Dashboard() {
       if (bc) bc.close();
       clearInterval(interval);
     };
-  }, [fetchDashboard, liveStats]);
+  }, [fetchDashboard, isCustomer]);
+
+  if (isCustomer) {
+    return <CustomerPortal />;
+  }
 
   // Purely dynamic real entity values - zero dummy fallbacks
   const isPending = loading && !liveStats;
@@ -103,11 +110,44 @@ export default function Dashboard() {
   const totalSuppliers = liveStats ? liveStats.totalSuppliers : null;
   const totalSalesCount = liveStats ? liveStats.totalSalesCount : null;
   const totalRev = liveStats ? liveStats.totalRevenue : null;
+  const totalMoneyReceived = liveStats ? liveStats.totalMoneyReceived : null;
+  const netCashBalance = liveStats ? liveStats.netCashBalance : null;
   const lowCount = liveStats ? liveStats.lowStockCount : null;
   const outCount = liveStats ? liveStats.outOfStockCount : null;
   const invValue = liveStats ? liveStats.totalInventoryValue : null;
 
   const stats = [
+    {
+      icon: IndianRupee,
+      label: "Total Revenue",
+      value: typeof totalRev === "number" ? formatCurrency(totalRev) : "...",
+      tone: "signal",
+      loading: isPending,
+    },
+    {
+      icon: ArrowDownLeft,
+      label: "Money Received",
+      value: typeof totalMoneyReceived === "number" ? formatCurrency(totalMoneyReceived) : "...",
+      tone: "in",
+      loading: isPending,
+    },
+    {
+      icon: Wallet,
+      label: "Net Balance",
+      value:
+        typeof netCashBalance === "number"
+          ? `${netCashBalance < 0 ? "-" : ""}${formatCurrency(Math.abs(netCashBalance))}`
+          : "...",
+      tone: typeof netCashBalance === "number" && netCashBalance < 0 ? "out" : "in",
+      loading: isPending,
+    },
+    {
+      icon: ShoppingCart,
+      label: "Total Sales",
+      value: typeof totalSalesCount === "number" ? formatNumber(totalSalesCount) : "...",
+      delta: liveStats ? `${totalSalesCount} orders` : undefined,
+      loading: isPending,
+    },
     {
       icon: Boxes,
       label: "Total Products",
@@ -123,38 +163,10 @@ export default function Dashboard() {
       loading: isPending,
     },
     {
-      icon: Truck,
-      label: "Suppliers",
-      value: typeof totalSuppliers === "number" ? totalSuppliers : "...",
-      tone: "neutral",
-      loading: isPending,
-    },
-    {
-      icon: ShoppingCart,
-      label: "Total Sales",
-      value: typeof totalSalesCount === "number" ? formatNumber(totalSalesCount) : "...",
-      delta: liveStats ? `${totalSalesCount} orders` : undefined,
-      loading: isPending,
-    },
-    {
-      icon: IndianRupee,
-      label: "Revenue",
-      value: typeof totalRev === "number" ? formatCurrency(totalRev) : "...",
-      tone: "signal",
-      loading: isPending,
-    },
-    {
       icon: AlertTriangle,
       label: "Low Stock",
       value: typeof lowCount === "number" ? lowCount : "...",
       tone: "low",
-      loading: isPending,
-    },
-    {
-      icon: XCircle,
-      label: "Out of Stock",
-      value: typeof outCount === "number" ? outCount : "...",
-      tone: "out",
       loading: isPending,
     },
     {
@@ -237,6 +249,14 @@ export default function Dashboard() {
         <CategoryChart data={liveStats ? liveStats.categoryDistribution : null} />
         <RecentActivityFeed activities={liveStats?.recentActivities} loading={isPending} />
       </div>
+
+      {/* Row 3: AI Procurement Agent Payment Approvals */}
+      <div className="mt-6">
+        <ProcurementAgentPanel onUpdated={() => fetchDashboard(true)} compact />
+      </div>
+
+      {/* Row 4: AI Stockout Risk, Dead-Stock Alerts & p10-p90 Demand Forecast */}
+      <InventoryRiskWidget />
     </div>
   );
 }

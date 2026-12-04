@@ -8,7 +8,6 @@ import { Input } from "../components/common/Input";
 import { Loader } from "../components/common/Loader";
 import { useToast } from "../components/common/Toast";
 import supplierService from "../services/supplierService";
-import { mockSuppliers } from "../data/mockData";
 
 const emptyForm = { name: "", contact: "", email: "", phone: "" };
 
@@ -26,13 +25,9 @@ export default function Suppliers() {
     try {
       setLoading(true);
       const res = await supplierService.getAll();
-      if (Array.isArray(res)) {
-        setSuppliers(res);
-      } else {
-        setSuppliers(mockSuppliers);
-      }
+      setSuppliers(Array.isArray(res) ? res : []);
     } catch {
-      setSuppliers(mockSuppliers);
+      setSuppliers([]);
     } finally {
       setLoading(false);
     }
@@ -40,6 +35,9 @@ export default function Suppliers() {
 
   useEffect(() => {
     loadSuppliers();
+    const handleUpdate = () => loadSuppliers();
+    window.addEventListener("stockpilot-data-updated", handleUpdate);
+    return () => window.removeEventListener("stockpilot-data-updated", handleUpdate);
   }, []);
 
   const openAdd = () => {

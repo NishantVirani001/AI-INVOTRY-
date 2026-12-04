@@ -9,6 +9,7 @@ import {
   ArrowRight,
   PackageCheck,
   Bell,
+  IndianRupee,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import PageHeader from "../components/common/PageHeader";
@@ -19,7 +20,6 @@ import { useToast } from "../components/common/Toast";
 import { useAuth } from "../context/AuthContext";
 import notificationService from "../services/notificationService";
 import orderService from "../services/orderService";
-import { mockNotifications } from "../data/mockData";
 
 const META = {
   // Warehouse manager alerts
@@ -27,6 +27,9 @@ const META = {
   low: { icon: AlertTriangle, tone: "text-stock-low", bg: "bg-stock-low/10", border: "border-stock-low/20" },
   out: { icon: XCircle, tone: "text-stock-out", bg: "bg-stock-out/10", border: "border-stock-out/20" },
   expiry: { icon: Clock, tone: "text-stock-info", bg: "bg-stock-info/10", border: "border-stock-info/20" },
+  invoice_overdue: { icon: AlertTriangle, tone: "text-stock-out", bg: "bg-stock-out/10", border: "border-stock-out/20" },
+  billing_anomaly: { icon: AlertTriangle, tone: "text-amber-500", bg: "bg-amber-500/10", border: "border-amber-500/20" },
+  payment_received: { icon: IndianRupee, tone: "text-stock-in", bg: "bg-stock-in/10", border: "border-stock-in/20" },
 
   // Customer personal order updates
   customer_pending: { icon: Clock, tone: "text-amber-500", bg: "bg-amber-500/10", border: "border-amber-500/20" },
@@ -69,13 +72,9 @@ export default function Notifications() {
       setLoading(true);
       const params = isCustomer ? { customer: user?.name } : {};
       const res = await notificationService.getAll(params);
-      if (Array.isArray(res)) {
-        setItems(res);
-      } else {
-        setItems(isCustomer ? [] : mockNotifications);
-      }
+      setItems(Array.isArray(res) ? res : []);
     } catch {
-      setItems(isCustomer ? [] : mockNotifications);
+      setItems([]);
     } finally {
       setLoading(false);
     }
@@ -83,6 +82,9 @@ export default function Notifications() {
 
   useEffect(() => {
     loadNotifications();
+    const handleUpdate = () => loadNotifications();
+    window.addEventListener("stockpilot-data-updated", handleUpdate);
+    return () => window.removeEventListener("stockpilot-data-updated", handleUpdate);
   }, [user]);
 
   const filtered = tab === "all" ? items : items.filter((n) => n.type === tab);

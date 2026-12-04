@@ -75,25 +75,93 @@ def get_reports_analytics(db: Session = Depends(get_db)):
         for s in suppliers
     ]
 
-    # 3. 7-day sales vs purchases trend via SQL aggregates
-    total_sales = db.query(func.coalesce(func.sum(models.Order.total), 0.0)).scalar() or 0.0
-    total_purch = db.query(func.coalesce(func.sum(models.PurchaseOrder.total), 0.0)).scalar() or 0.0
+    # 3. Real 7-day revenue / cash collections vs purchases trend
+    today = datetime.utcnow().date()
+    orders = db.query(models.Order).all()
+    purchase_orders = db.query(models.PurchaseOrder).all()
+    invoices = db.query(models.Invoice).filter(models.Invoice.status != "cancelled").all()
+    payments = db.query(models.Payment).options(joinedload(models.Payment.invoice)).all()
 
-    days_labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    active_inv_ids = {inv.id for inv in invoices}
+    customer_inflows = [
+        p for p in payments
+        if p.invoice_id in active_inv_ids
+        and (
+            (p.transaction_direction == "inflow")
+            or ((p.invoice.bill_type if p.invoice else "customer_receivable") != "supplier_payable")
+        )
+    ]
+    supplier_outflows = [
+        p for p in payments
+        if p.invoice_id in active_inv_ids
+        and (
+            (p.transaction_direction == "outflow")
+            or ((p.invoice.bill_type if p.invoice else "") == "supplier_payable")
+        )
+    ]
+
+    billed_order_ids = {
+        inv.order_id for inv in invoices
+        if inv.order_id and (inv.bill_type or "customer_receivable") != "supplier_payable"
+    }
+    billed_po_ids = {
+        inv.purchase_id for inv in invoices
+        if inv.purchase_id and inv.bill_type == "supplier_payable"
+    }
+
+    total_money_received = round(sum(float(p.amount or 0.0) for p in customer_inflows), 2)
+    total_money_spent = round(sum(float(p.amount or 0.0) for p in supplier_outflows), 2)
+    unbilled_completed_rev = sum(
+        float(o.total or 0.0)
+        for o in orders
+        if o.status in ("Completed", "Accepted", "delivered") and o.id not in billed_order_ids
+    )
+    total_revenue = round(total_money_received + unbilled_completed_rev, 2)
+
     sales_trend = []
-    base_sales = float(total_sales) / 7.0 if total_sales > 0 else 4000.0
-    base_purch = float(total_purch) / 7.0 if total_purch > 0 else 2000.0
-    for i, day in enumerate(days_labels):
+    for i in range(6, -1, -1):
+        day_date = today - timedelta(days=i)
+        day_paid_in = sum(
+            float(p.amount or 0.0)
+            for p in customer_inflows
+            if p.payment_date and p.payment_date.date() == day_date
+        )
+        day_unbilled_ord = sum(
+            float(o.total or 0.0)
+            for o in orders
+            if o.status in ("Completed", "Accepted", "delivered")
+            and o.id not in billed_order_ids
+            and o.date
+            and (o.date.date() if hasattr(o.date, "date") else None) == day_date
+        )
+        day_paid_out = sum(
+            float(p.amount or 0.0)
+            for p in supplier_outflows
+            if p.payment_date and p.payment_date.date() == day_date
+        )
+        day_unbilled_po = sum(
+            float(po.total or 0.0)
+            for po in purchase_orders
+            if po.id not in billed_po_ids
+            and po.date
+            and (po.date.date() if hasattr(po.date, "date") else None) == day_date
+        )
         sales_trend.append({
-            "day": day,
-            "sales": round(base_sales * (0.8 + 0.08 * ((i * 3) % 7)), 2),
-            "purchases": round(base_purch * (0.7 + 0.1 * ((i * 2) % 6)), 2),
+            "day": day_date.strftime("%a"),
+            "date": day_date.strftime("%b %d"),
+            "sales": round(day_paid_in + day_unbilled_ord, 2),
+            "cashReceived": round(day_paid_in, 2),
+            "purchases": round(day_paid_out + day_unbilled_po, 2),
         })
 
     result = {
         "topProducts": top_products,
         "supplierPerformance": supplier_perf,
         "salesTrend": sales_trend,
+        "totalRevenue": total_revenue,
+        "totalMoneyReceived": total_money_received,
+        "totalMoneySpent": total_money_spent,
+        "netCashBalance": round(total_money_received - total_money_spent, 2),
         "generatedAt": datetime.utcnow().isoformat(),
     }
     _reports_cache = result

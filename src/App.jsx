@@ -7,18 +7,24 @@ import Categories from "./pages/Categories";
 import Suppliers from "./pages/Suppliers";
 import Sales from "./pages/Sales";
 import Purchases from "./pages/Purchases";
+import Billing from "./pages/Billing";
 import Customers from "./pages/Customers";
 import Notifications from "./pages/Notifications";
 import Reports from "./pages/Reports";
 import AIInsights from "./pages/AIInsights";
 import CustomerPortal from "./pages/CustomerPortal";
 import NotFound from "./pages/NotFound";
+import LandingPage from "./pages/LandingPage";
 import DashboardLayout from "./components/layout/DashboardLayout";
 import ProtectedRoute from "./routes/ProtectedRoute";
 
 export default function App() {
   return (
     <Routes>
+      {/* Public Landing Page */}
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/landing" element={<LandingPage />} />
+
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
 
@@ -29,10 +35,11 @@ export default function App() {
           </ProtectedRoute>
         }
       >
-        <Route path="/" element={<Dashboard />} />
+        <Route path="/dashboard" element={<Dashboard />} />
         {/* Customer Dedicated Portal Routes */}
         <Route path="/customer/catalog" element={<CustomerPortal defaultTab="catalog" />} />
         <Route path="/customer/orders" element={<CustomerPortal defaultTab="orders" />} />
+        <Route path="/customer/billing" element={<CustomerPortal defaultTab="billing" />} />
         <Route path="/customer/activity" element={<CustomerPortal defaultTab="activity" />} />
 
         {/* Warehouse Operations Routes (Restricted from Customers) */}
@@ -71,8 +78,16 @@ export default function App() {
         <Route
           path="/purchases"
           element={
-            <ProtectedRoute roles={["Admin", "Manager", "Employee", "Staff"]}>
+            <ProtectedRoute roles={["Admin", "Manager"]}>
               <Purchases />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/billing"
+          element={
+            <ProtectedRoute roles={["Admin", "Manager"]}>
+              <Billing />
             </ProtectedRoute>
           }
         />

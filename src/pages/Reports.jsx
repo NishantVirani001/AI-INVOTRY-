@@ -8,6 +8,7 @@ import SalesChart from "../components/dashboard/SalesChart";
 import CategoryChart from "../components/dashboard/CategoryChart";
 import productService from "../services/productService";
 import supplierService from "../services/supplierService";
+import { getBackendUrl } from "../services/apiClient";
 import { formatCurrency, formatNumber } from "../utils/formatters";
 import { useToast } from "../components/common/Toast";
 
@@ -52,7 +53,9 @@ export default function Reports() {
     try {
       setExporting(true);
       const token = localStorage.getItem("stockpilot-token");
-      const res = await fetch("/api/reports/export", {
+      const base = getBackendUrl();
+      const exportUrl = base ? `${base}/api/reports/export` : "/api/reports/export";
+      const res = await fetch(exportUrl, {
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
