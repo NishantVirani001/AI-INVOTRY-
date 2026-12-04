@@ -113,7 +113,7 @@ export default function BackendStatusModal({ open, onClose }) {
                 type="url"
                 value={inputUrl}
                 onChange={(e) => setInputUrl(e.target.value)}
-                placeholder="https://ai-invotry-backend.onrender.com"
+                placeholder="https://ai-invotry.onrender.com"
                 className="font-mono text-xs"
               />
             </div>

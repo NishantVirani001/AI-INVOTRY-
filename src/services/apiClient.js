@@ -20,12 +20,20 @@ export function clearApiCache() {
   requestCache.clear();
 }
 
+export const DEFAULT_CLOUD_BACKEND_URL = "https://ai-invotry.onrender.com";
+
+function isLocalDevHost() {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+}
+
 /**
  * Dynamically resolves the active Backend URL.
  * Priority:
  * 1. User runtime setting in localStorage (allows instant linking to Render from UI)
  * 2. Build-time environment variable VITE_API_BASE
- * 3. Empty string "" (Vite dev server proxies /api to port 5000)
+ * 3. Empty string "" (uses Vite dev proxy on localhost or Vercel /api/* rewrite in prod)
  */
 export function getBackendUrl() {
   if (typeof window !== "undefined") {
@@ -720,16 +728,27 @@ async function request(endpoint, options = {}) {
       try {
         res = await fetchWithRetry(url, { ...options, headers }, 2);
       } catch (networkErr) {
-        // If relative URL failed on localhost, fallback to direct port 5000
-        if (!base && url.startsWith("/api") && typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-          const directUrl = `http://127.0.0.1:5000${url}`;
-          res = await fetchWithRetry(directUrl, { ...options, headers }, 1);
+        // If relative URL failed on localhost, fallback to direct port 5000; on deployed hosts, failover to Render
+        if (!base && url.startsWith("/api") && typeof window !== "undefined") {
+          const failoverBase = isLocalDevHost() ? "http://127.0.0.1:5000" : DEFAULT_CLOUD_BACKEND_URL;
+          res = await fetchWithRetry(`${failoverBase}${cleanEndpoint}`, { ...options, headers }, 1);
         } else {
           throw networkErr;
         }
       }
 
-      const contentType = res.headers.get("content-type") || "";
+      // If a static host (e.g. Vercel without /api rewrite) returns 405 or text/html on a relative /api call,
+      // automatically retry directly against the live Render cloud backend before failing.
+      let contentType = res.headers.get("content-type") || "";
+      if (!base && cleanEndpoint.startsWith("/api") && !isLocalDevHost() && (res.status === 405 || contentType.includes("text/html"))) {
+        try {
+          res = await fetchWithRetry(`${DEFAULT_CLOUD_BACKEND_URL}${cleanEndpoint}`, { ...options, headers }, 1);
+          contentType = res.headers.get("content-type") || "";
+        } catch {
+          // Keep original response handling below
+        }
+      }
+
       const isJson = contentType.includes("application/json");
 
       // CRITICAL VERCEL PROTECTION:
